@@ -208,6 +208,7 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;paddi
         <button class="btn sm" onclick="exportBackup()">백업 내보내기</button>
         <button class="btn sm" onclick="$('#backupInput').click()">백업 불러오기</button>
       </div>
+      <div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" onclick="syncShared(true)">공용 문제 새로고침</button><span id="syncInfo" class="small"></span></div>
     </div>
   </aside>
   <main id="main"></main>
@@ -667,7 +668,7 @@ function renderNav(){
   $('#nav').innerHTML = `
     <a class="${V.name === 'home' ? 'on' : ''}" onclick="go({name:'home'})">홈 · 전체 현황</a>
     <div class="sec"><span>시험 카테고리</span><button onclick="addCategory()">+ 추가</button></div>
-    ${S.categories.map(c => `<a class="${active === c.id ? 'on' : ''}" onclick="go({name:'cat',id:'${c.id}',tab:'overview'})"><span>${esc(c.name)}</span><span class="cnt">${qsOfCat(c.id).length}</span></a>`).join('') || '<div class="sec" style="padding:6px 18px">카테고리를 추가해 주세요</div>'}
+    ${S.categories.map(c => `<a class="${active === c.id ? 'on' : ''}" onclick="go({name:'cat',id:'${c.id}',tab:'overview'})"><span>${esc(c.name)}${c.shared ? ' <span class="chip pri" style="font-size:10px;padding:0 6px">공용</span>' : ''}</span><span class="cnt">${qsOfCat(c.id).length}</span></a>`).join('') || '<div class="sec" style="padding:6px 18px">카테고리를 추가해 주세요</div>'}
   `;
 }
 function afterRender(){
@@ -786,7 +787,8 @@ function viewCat(){
   else if(tab === 'wrong') body = catWrong(c, qs);
   return `<div class="wrap">
     <div class="row between"><div><h2>${esc(c.name)}</h2><span class="muted small">챕터 ${c.chapters.length}개 · 파일 ${files.length}개 · 문제 ${qs.length}개</span></div>
-      <div class="row"><button class="btn pri" onclick="go({name:'cat',id:'${c.id}',tab:'quiz'})">문제 풀기</button><button class="btn sm" onclick="renameCategory('${c.id}')">이름 변경</button><button class="btn sm danger" onclick="deleteCategory('${c.id}')">삭제</button></div></div>
+      <div class="row"><button class="btn pri" onclick="go({name:'cat',id:'${c.id}',tab:'quiz'})">문제 풀기</button><button class="btn sm" ${qs.length ? '' : 'disabled'} onclick="exportExcel('cat','${c.id}')">엑셀로 내보내기</button>${c.shared ? '' : `<button class="btn sm" onclick="renameCategory('${c.id}')">이름 변경</button><button class="btn sm danger" onclick="deleteCategory('${c.id}')">삭제</button>`}</div></div>
+    ${c.shared ? `<div class="small muted" style="margin-top:6px"><span class="chip pri">공용</span> 저장소의 data/${esc(c.name)} 폴더에서 자동으로 받아오는 카테고리입니다. 공용 문서의 문제는 앱에서 수정할 수 없고, 저장소의 문서를 고치면 반영됩니다.</div>` : ''}
     <div class="tabs">${T('overview','개요 · 챕터')}${T('files','파일')}${T('questions','문제 목록')}${T('quiz','문제 풀기')}${T('wrong','오답노트 (' + qs.filter(q => S.stats[q.id]?.wrong).length + ')')}</div>
     ${body}
   </div>`;
@@ -800,7 +802,7 @@ function catOverview(c, qs, files){
       <div class="stat"><b>${qs.filter(q => !S.stats[q.id] || !(S.stats[q.id].c + S.stats[q.id].w)).length}</b><span>아직 안 푼 문제</span></div>
     </div>
     <div class="card">
-      <div class="row between"><h3 style="margin:0">챕터별 현황</h3><button class="btn sm" onclick="addChapter('${c.id}')">+ 챕터 추가</button></div>
+      <div class="row between"><h3 style="margin:0">챕터별 현황</h3>${c.shared ? '' : `<button class="btn sm" onclick="addChapter('${c.id}')">+ 챕터 추가</button>`}</div>
       ${groups.length ? `<table class="ch-table" style="margin-top:10px"><thead><tr><th>챕터</th><th>문제 수</th><th>정답률</th><th style="width:30%">학습 진도</th><th></th></tr></thead><tbody>
       ${groups.map(g => { const ac = accOf(g.qs); const done = g.qs.filter(q => S.stats[q.id] && S.stats[q.id].c + S.stats[q.id].w).length; return `<tr>
         <td><b>${esc(g.name)}</b></td><td data-l="문제 ">${g.qs.length}</td><td data-l="정답률 ">${ac.t ? ac.p + '%' : '-'}</td>
@@ -808,7 +810,7 @@ function catOverview(c, qs, files){
         <td class="ch-act" style="text-align:right;white-space:nowrap">
           <button class="btn sm" ${g.qs.length ? '' : 'disabled'} onclick="quickQuiz('${c.id}','chapter','${g.id}')">무작위 풀기</button>
           <button class="btn sm" onclick="go({name:'cat',id:'${c.id}',tab:'questions',ch:'${g.id ?? '__none'}'})">문제 보기</button>
-          ${g.id ? `<button class="btn sm" onclick="renameChapter('${c.id}','${g.id}')">이름</button><button class="btn sm danger" onclick="deleteChapter('${c.id}','${g.id}')">삭제</button>` : ''}
+          ${g.id && !c.shared ? `<button class="btn sm" onclick="renameChapter('${c.id}','${g.id}')">이름</button><button class="btn sm danger" onclick="deleteChapter('${c.id}','${g.id}')">삭제</button>` : ''}
         </td></tr>`; }).join('')}
       </tbody></table>` : '<div class="empty">챕터가 없습니다. 파일을 올리면 파일 안의 과목/챕터 정보로 자동 생성되며, 직접 추가할 수도 있습니다.</div>'}
     </div>
@@ -820,7 +822,7 @@ function catOverview(c, qs, files){
 function fileTable(files){
   return `<table style="margin-top:10px"><thead><tr><th>파일 이름</th><th class="hide-m">형식</th><th>문제</th><th class="hide-m">챕터</th><th>정답률</th><th class="hide-m">올린 날짜</th></tr></thead><tbody>
     ${files.map(f => { const qs = S.questions.filter(q => q.fileId === f.id); const chs = new Set(qs.map(q => q.chapterId)); const a = accOf(qs); return `<tr class="click" onclick="go({name:'file',id:'${f.id}'})">
-      <td><b>${esc(f.name)}</b>${f.note ? `<div class="small muted">${esc(f.note.slice(0, 60))}${f.note.length > 60 ? '…' : ''}</div>` : ''}</td>
+      <td><b>${esc(f.name)}</b>${f.shared ? ' <span class="chip pri">공용</span>' : ''}${f.note ? `<div class="small muted">${esc(f.note.slice(0, 60))}${f.note.length > 60 ? '…' : ''}</div>` : ''}</td>
       <td class="hide-m"><span class="chip">${esc((f.ext || '').toUpperCase() || '직접입력')}</span></td><td>${qs.length}</td><td class="hide-m">${chs.size}</td><td>${a.t ? a.p + '%' : '-'}</td><td class="small muted hide-m">${fmtDate(f.uploaded)}</td></tr>`; }).join('')}
   </tbody></table>`;
 }
@@ -853,13 +855,14 @@ function viewFile(){
   const showAns = V.showAns !== false;
   return `<div class="wrap">
     <div class="small muted" style="margin-bottom:6px"><a style="cursor:pointer;color:var(--pri)" onclick="go({name:'cat',id:'${c.id}',tab:'files'})">${esc(c.name)}</a> › 파일</div>
-    <div class="row between"><div><h2>${esc(f.name)}</h2><span class="muted small">${esc((f.ext || '').toUpperCase())} · ${f.size ? fmtSize(f.size) + ' · ' : ''}${fmtDate(f.uploaded)} 업로드 · 문제 ${qs.length}개 · 정답률 ${a.t ? a.p + '%' : '-'}</span></div>
+    <div class="row between"><div><h2>${esc(f.name)}</h2><span class="muted small">${f.shared ? '<span class="chip pri">공용</span> data/' + esc(f.path.replace(/^data\//, '')) + ' · ' : ''}${esc((f.ext || '').toUpperCase())} · ${f.size ? fmtSize(f.size) + ' · ' : ''}${fmtDate(f.uploaded)} 업로드 · 문제 ${qs.length}개 · 정답률 ${a.t ? a.p + '%' : '-'}</span></div>
       <div class="row">
         <button class="btn pri" ${qs.length ? '' : 'disabled'} onclick="quickQuiz('${c.id}','file','${f.id}')">이 파일에서 무작위 풀기</button>
-        ${f.hasBlob ? `<button class="btn" onclick="openOriginal('${f.id}')">원본 파일 열기</button>` : ''}
+        ${f.hasBlob || f.shared ? `<button class="btn" onclick="openOriginal('${f.id}')">원본 파일 열기</button>` : ''}
         <button class="btn" onclick="printSummary('${f.id}')">정리본 인쇄</button>
-        <button class="btn" onclick="renameFile('${f.id}')">이름 변경</button>
-        <button class="btn danger" onclick="deleteFile('${f.id}')">삭제</button>
+        <button class="btn" ${qs.length ? '' : 'disabled'} onclick="exportExcel('file','${f.id}')">엑셀로 내보내기</button>
+        ${f.shared ? '' : `<button class="btn" onclick="renameFile('${f.id}')">이름 변경</button>
+        <button class="btn danger" onclick="deleteFile('${f.id}')">삭제</button>`}
       </div></div>
     <div class="grid g2" style="margin-top:16px">
       <div class="card">
@@ -874,7 +877,7 @@ function viewFile(){
     <div class="card">
       <div class="row between"><h3 style="margin:0">문제 정리 (${qs.length})</h3>
         <div class="row"><label class="small"><input type="checkbox" ${showAns ? 'checked' : ''} onchange="V.showAns=this.checked;render()"> 정답·해설 표시</label>
-        <button class="btn sm" onclick="editQuestion(null,'${c.id}','${f.id}')">+ 문제 추가</button></div></div>
+        ${f.shared ? '' : `<button class="btn sm" onclick="editQuestion(null,'${c.id}','${f.id}')">+ 문제 추가</button>`}</div></div>
       ${groups.map(g => `<h3 style="margin:18px 0 4px;font-size:14px;color:var(--pri)">${esc(g.name)} <span class="muted small">(${g.qs.length})</span></h3>${g.qs.map((q, i) => qItemHtml(q, i + 1, showAns, true)).join('')}`).join('') || '<div class="empty">문제가 없습니다.</div>'}
     </div>
   </div>`;
@@ -889,7 +892,7 @@ function qItemHtml(q, n, showAns, editable){
         ${isMC(q) && !(q.answer || []).length ? '<span class="chip bad">정답 없음</span>' : ''}
         ${st && st.c + st.w ? `<span class="chip ${st.w > st.c ? 'bad' : 'ok'}">${st.c}/${st.c + st.w}</span>` : ''}
         ${st?.wrong ? '<span class="chip bad">오답</span>' : ''}
-        ${editable ? `<button class="btn sm" onclick="editQuestion('${q.id}')">수정</button>` : ''}
+        ${editable && !q.shared ? `<button class="btn sm" onclick="editQuestion('${q.id}')">수정</button>` : ''}
       </div>
     </div>
     ${isMC(q) ? `<div class="opts">${q.options.map((o, i) => `<div class="${showAns && q.answer.includes(i) ? 'correct' : ''}">${CIRCLE[i] || (i + 1)} ${esc(o)}</div>`).join('')}</div>` : ''}
@@ -909,6 +912,8 @@ async function deleteFile(fid){
   save(); go({ name: 'cat', id: f.categoryId, tab: 'files' });
 }
 async function openOriginal(fid){
+  const sf = fileOf(fid);
+  if(sf && sf.shared){ window.open(encodePath(sf.path), '_blank'); return; }
   const b = await DB.get('blobs', fid); if(!b) return alert('원본 파일이 저장되어 있지 않습니다.');
   const url = URL.createObjectURL(b); const f = fileOf(fid);
   if(['pdf','txt'].includes(f.ext)) window.open(url, '_blank');
@@ -1222,10 +1227,105 @@ $('#backupInput').addEventListener('change', async e => {
     for(const k of await DB.keys('blobs')) await DB.del('blobs', k);
     for(const [id, b] of Object.entries(j.blobs || {})){ const blob = await (await fetch(b.data)).blob(); await DB.put('blobs', id, new File([blob], b.name, { type: b.type })); }
     S = Object.assign({ categories: [], files: [], questions: [], stats: {}, history: [] }, j.state);
-    save(); go({ name: 'home' }); toast('백업을 불러왔습니다.');
+    save(); go({ name: 'home' }); toast('백업을 불러왔습니다.'); syncShared(false);
   }catch(err){ alert('불러오기 실패: ' + err.message); }
 });
 $('#fileInput').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; if(fs.length && V.name === 'cat') startImport(fs, V.id); });
+
+/* =========================================================
+   공용 문제 — 저장소 data/ 폴더의 문서를 받아와 모든 기기에서 같은 문제를 보여줌
+   ========================================================= */
+const encodePath = p => p.split('/').map(encodeURIComponent).join('/');
+function strHash(str){ // cyrb53
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for(let i = 0; i < str.length; i++){ const ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+let syncing = false;
+function setSyncInfo(t){ const el = $('#syncInfo'); if(el) el.textContent = t; }
+async function syncShared(manual){
+  if(syncing) return;
+  if(!location.protocol.startsWith('http')){ if(manual) toast('공용 문제는 웹 주소로 접속했을 때만 받아올 수 있습니다.'); return; }
+  syncing = true; setSyncInfo('확인 중…');
+  try{
+    let catalog;
+    try{
+      const r = await fetch('data/catalog.json', { cache: 'no-store' });
+      if(!r.ok) throw new Error('HTTP ' + r.status);
+      catalog = await r.json();
+    }catch(e){ setSyncInfo(''); if(manual) toast('공용 문제 목록을 불러오지 못했습니다. (오프라인이거나 아직 배포되지 않음)'); return; }
+    const want = new Map((catalog.files || []).map(f => [f.path, f]));
+    let added = 0, updated = 0, removed = 0; const failed = [];
+    for(const f of S.files.filter(f => f.shared && !want.has(f.path))){
+      S.questions = S.questions.filter(q => q.fileId !== f.id);
+      S.files = S.files.filter(x => x.id !== f.id); removed++;
+    }
+    for(const cf of want.values()){
+      const ex = S.files.find(f => f.shared && f.path === cf.path);
+      if(ex && ex.sha === cf.sha) continue;
+      setSyncInfo(`받는 중: ${cf.name}`);
+      try{
+        const resp = await fetch(encodePath(cf.path), { cache: 'no-store' });
+        if(!resp.ok) throw new Error('HTTP ' + resp.status);
+        const r = await readFileForImport(new File([await resp.blob()], cf.name));
+        let c = S.categories.find(x => x.shared && x.name === cf.category);
+        if(!c){ c = { id: uid(), name: cf.category, chapters: [], created: Date.now(), shared: true }; S.categories.push(c); }
+        const fid = ex ? ex.id : uid();
+        S.questions = S.questions.filter(q => q.fileId !== fid);
+        const seen = {};
+        r.questions.forEach(q => {
+          const base = cf.path + '|' + q.stem; seen[base] = (seen[base] || 0) + 1;
+          const mc = q.options.length >= 2;
+          S.questions.push({ id: 'sh_' + strHash(base + '|' + seen[base]), categoryId: c.id, fileId: fid, chapterId: ensureChapter(c, q.chapter || cf.chapter),
+            no: q.no || '', stem: q.stem, options: mc ? q.options : [], answer: mc ? (q.answer || []) : [], answerText: mc ? '' : (q.answerText || ''),
+            explanation: q.explanation || '', created: Date.now(), shared: true });
+        });
+        const ext = cf.name.split('.').pop().toLowerCase();
+        if(ex){ Object.assign(ex, { sha: cf.sha, size: cf.size, name: cf.name, ext, uploaded: Date.now(), categoryId: c.id }); updated++; }
+        else { S.files.push({ id: fid, categoryId: c.id, name: cf.name, ext, size: cf.size, uploaded: Date.now(), note: '', shared: true, path: cf.path, sha: cf.sha, hasBlob: false }); added++; }
+      }catch(e){ console.error(e); failed.push(cf.name); }
+    }
+    // 비어 있는 공용 카테고리·챕터 정리, 사라진 문제의 기록 정리
+    S.categories = S.categories.filter(c => !c.shared || S.files.some(f => f.categoryId === c.id));
+    S.categories.filter(c => c.shared).forEach(c => { c.chapters = c.chapters.filter(ch => S.questions.some(q => q.chapterId === ch.id)); });
+    const alive = new Set(S.questions.map(q => q.id));
+    Object.keys(S.stats).forEach(k => { if(!alive.has(k)) delete S.stats[k]; });
+    S.sharedSyncAt = Date.now();
+    save();
+    if(V.name === 'quiz') renderNav(); else render();
+    setSyncInfo('');
+    const changed = added + updated + removed;
+    if(changed || failed.length) toast(`공용 문제 반영: 추가 ${added} · 갱신 ${updated} · 삭제 ${removed}${failed.length ? ` · 실패 ${failed.length} (${failed.join(', ')})` : ''}`);
+    else if(manual) toast('공용 문제가 최신 상태입니다.');
+  } finally { syncing = false; }
+}
+
+/* ---------- 엑셀로 내보내기 (다시 올리면 그대로 문제로 들어오는 양식) ---------- */
+function exportExcel(kind, id){
+  if(!window.XLSX) return alert('엑셀 라이브러리를 불러오지 못했습니다.');
+  let qs, name, c;
+  if(kind === 'file'){ const f = fileOf(id); c = cat(f.categoryId); qs = S.questions.filter(q => q.fileId === id); name = f.name.replace(/\.[^.]+$/, ''); }
+  else { c = cat(id); qs = qsOfCat(id); name = c.name; }
+  if(!qs.length) return;
+  const order = new Map(c.chapters.map((x, i) => [x.id, i]));
+  qs = qs.map((q, i) => [q, i]).sort((a, b) => ((order.get(a[0].chapterId) ?? 1e9) - (order.get(b[0].chapterId) ?? 1e9)) || a[1] - b[1]).map(x => x[0]);
+  const maxOpt = Math.max(4, ...qs.map(q => q.options.length));
+  const head = ['챕터', '번호', '문제', ...Array.from({ length: maxOpt }, (_, i) => '보기' + (i + 1)), '정답', '해설'];
+  const rows = [head, ...qs.map((q, i) => [
+    q.chapterId && c.chapters.some(x => x.id === q.chapterId) ? chapterName(c, q.chapterId) : '',
+    q.no || i + 1, q.stem,
+    ...Array.from({ length: maxOpt }, (_, k) => q.options[k] || ''),
+    isMC(q) ? q.answer.map(a => a + 1).join(',') : q.answerText,
+    q.explanation,
+  ])];
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [{ wch: 22 }, { wch: 6 }, { wch: 50 }, ...Array(maxOpt).fill({ wch: 18 }), { wch: 10 }, { wch: 40 }];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '문제은행');
+  XLSX.writeFile(wb, name.replace(/[\\/:*?"<>|]/g, '_') + '.xlsx');
+  toast(`${qs.length}개 문제를 엑셀로 내보냈습니다.`);
+}
 
 /* ---------- 단축키 ---------- */
 document.addEventListener('keydown', e => {
@@ -1251,6 +1351,7 @@ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().c
     if(st) S = Object.assign(S, st);
   }catch(e){ alert('브라우저 저장소를 열 수 없습니다. 시크릿 모드가 아닌 일반 창에서 열어 주세요.\n' + e); }
   render();
+  syncShared(false);
 })();
 </script>
 </body>
