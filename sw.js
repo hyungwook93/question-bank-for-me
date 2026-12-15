@@ -1,5 +1,5 @@
 /* 오프라인 실행용 서비스 워커: 프로그램 파일만 캐시합니다. 사용자의 문제 기록은 다루지 않습니다. */
-const CACHE = 'kisa-bank-v2';
+const CACHE = 'kisa-bank-v3';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'lib/xlsx.full.min.js', 'lib/pdf.min.js', 'lib/pdf.worker.min.js', 'lib/cmaps.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });

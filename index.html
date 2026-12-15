@@ -131,6 +131,39 @@ details summary{cursor:pointer;color:var(--sub);font-size:12px}
 }
 kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:11px;background:#fff}
 .ch-table td:first-child{min-width:150px}
+/* ===== 스도쿠 ===== */
+.sd-main{display:grid;grid-template-columns:minmax(0,480px) minmax(220px,280px);gap:22px;align-items:start;justify-content:center;margin-top:14px}
+.sd-info{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:13px;color:var(--sub)}
+.sd-info b{color:var(--text);font-variant-numeric:tabular-nums}
+.sd-board{display:grid;grid-template-columns:repeat(9,1fr);grid-template-rows:repeat(9,1fr);aspect-ratio:1/1;width:100%;border:2px solid #2b3245;border-radius:8px;overflow:hidden;background:#fff;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.sd-c{position:relative;display:flex;align-items:center;justify-content:center;border-right:1px solid #d5dae3;border-bottom:1px solid #d5dae3;font-size:clamp(18px,5.6vw,27px);cursor:pointer;color:var(--pri);font-weight:500;min-width:0;min-height:0}
+.sd-c:nth-child(9n){border-right:none}
+.sd-c:nth-child(n+73){border-bottom:none}
+.sd-c.br{border-right:2px solid #2b3245}
+.sd-c.bb{border-bottom:2px solid #2b3245}
+.sd-c.g{color:var(--text);font-weight:700}
+.sd-c.peer{background:#f1f4fb}
+.sd-c.same{background:#dbe3fb}
+.sd-c.sel{background:#bccbf8}
+.sd-c.bad{color:var(--bad)}
+.sd-c.bad:not(.sel){background:var(--bad-soft)}
+.sd-c.hint{color:var(--ok)}
+.sd-nt{position:absolute;inset:1px;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);font-size:clamp(8px,2.4vw,12px);color:#6b7385;font-weight:400;line-height:1}
+.sd-nt span{display:flex;align-items:center;justify-content:center}
+.sd-nt span.hl{color:var(--pri);font-weight:700}
+.sd-tools{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
+.sd-tools button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 2px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;color:var(--sub);touch-action:manipulation}
+.sd-tools button i{font-style:normal;font-size:18px;color:var(--text)}
+.sd-tools button.on{background:var(--pri-soft);border-color:var(--pri);color:var(--pri)}
+.sd-tools button.on i{color:var(--pri)}
+.sd-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sd-pad button{border:1px solid var(--line);background:#fff;border-radius:10px;height:62px;font-size:26px;cursor:pointer;color:var(--pri);font-weight:600;line-height:1.1;touch-action:manipulation;padding:0}
+.sd-pad button small{display:block;font-size:10px;color:var(--sub);font-weight:400}
+.sd-pad button:hover{background:#f6f8ff}
+.sd-pad button.full{opacity:.25}
+.sd-pad.note button{color:#6b7385;font-weight:400}
+.sd-lv{margin-top:6px}
+.sd-lv button small{opacity:.75;font-size:11px;margin-left:4px}
 /* ===== 모바일 ===== */
 #mtop,#sideBack{display:none}
 @media(max-width:760px){
@@ -190,6 +223,12 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;paddi
   .ch-table td:nth-child(1),.ch-table td:nth-child(4),.ch-table td.ch-act{grid-column:1/-1}
   .ch-table td[data-l]::before{content:attr(data-l);color:var(--sub);font-size:12px}
   .ch-table td.ch-act{text-align:left!important;white-space:normal!important;display:flex;flex-wrap:wrap;gap:6px}
+  /* 스도쿠 */
+  .sd-main{grid-template-columns:1fr;gap:10px;margin-top:10px}
+  .sd-pad{grid-template-columns:repeat(9,1fr);gap:4px}
+  .sd-pad button{height:54px;font-size:22px;border-radius:8px}
+  .sd-tools{margin-bottom:8px}
+  .sd-lv button small{display:block;margin:0}
 }
 </style>
 <script src="lib/xlsx.full.min.js"></script>
@@ -660,15 +699,19 @@ function render(){
   else if(V.name === 'file') m.innerHTML = viewFile();
   else if(V.name === 'quiz') m.innerHTML = viewQuiz();
   else if(V.name === 'result') m.innerHTML = viewResult();
+  else if(V.name === 'sudoku') m.innerHTML = viewSudoku();
   afterRender();
+  if(V.name === 'sudoku') sdPaint();
 }
 function renderNav(){
   const active = V.name === 'cat' ? V.id : V.name === 'file' ? fileOf(V.id)?.categoryId : (V.name === 'quiz' || V.name === 'result') ? QZ?.categoryId : null;
-  $('#mtopTitle').textContent = (active && cat(active)?.name) || '기사 시험 문제은행';
+  $('#mtopTitle').textContent = V.name === 'sudoku' ? '스도쿠' : (active && cat(active)?.name) || '기사 시험 문제은행';
   $('#nav').innerHTML = `
     <a class="${V.name === 'home' ? 'on' : ''}" onclick="go({name:'home'})">홈 · 전체 현황</a>
     <div class="sec"><span>시험 카테고리</span><button onclick="addCategory()">+ 추가</button></div>
     ${S.categories.map(c => `<a class="${active === c.id ? 'on' : ''}" onclick="go({name:'cat',id:'${c.id}',tab:'overview'})"><span>${esc(c.name)}${c.shared ? ' <span class="chip pri" style="font-size:10px;padding:0 6px">공용</span>' : ''}</span><span class="cnt">${qsOfCat(c.id).length}</span></a>`).join('') || '<div class="sec" style="padding:6px 18px">카테고리를 추가해 주세요</div>'}
+    <div class="sec" style="margin-top:10px"><span>두뇌 휴식</span></div>
+    <a class="${V.name === 'sudoku' ? 'on' : ''}" onclick="go({name:'sudoku'})"><span>스도쿠</span><span class="cnt">${SG && !SG.done ? SD_LEVELS[SG.level].name + ' 진행 중' : ''}</span></a>
   `;
 }
 function afterRender(){
@@ -1327,7 +1370,262 @@ function exportExcel(kind, id){
   toast(`${qs.length}개 문제를 엑셀로 내보냈습니다.`);
 }
 
+/* =========================================================
+   스도쿠 (두뇌 휴식) — 퍼즐 생성·진행은 모두 이 기기 안에서만
+   ========================================================= */
+// 난이도 = 처음 채워진 숫자 수 + 풀이 방식 조건. 모든 퍼즐은 답이 하나뿐인지 검사
+const SD_LEVELS = {
+  easy:   { name: '쉬움',   min: 40, max: 44, logic: 'singles', desc: '기본 추론만으로 풀림' },
+  normal: { name: '보통',   min: 33, max: 36, logic: 'singles', desc: '기본 추론만으로 풀림' },
+  hard:   { name: '어려움', min: 28, max: 31, logic: 'deeper',  desc: '한 단계 깊은 추론 필요' },
+  expert: { name: '최고',   min: 24, max: 26, logic: 'deeper',  desc: '숫자 최소, 깊은 추론' },
+};
+const SD_KEY = 'kisa-sudoku', SD_REC = 'kisa-sudoku-rec';
+const SD_R = [], SD_C = [], SD_B = [], SD_PEERS = [], SD_UNITS = [];
+for(let i = 0; i < 81; i++){ SD_R[i] = Math.floor(i / 9); SD_C[i] = i % 9; SD_B[i] = Math.floor(SD_R[i] / 3) * 3 + Math.floor(SD_C[i] / 3); }
+for(let k = 0; k < 9; k++){
+  SD_UNITS.push([...Array(81).keys()].filter(i => SD_R[i] === k));
+  SD_UNITS.push([...Array(81).keys()].filter(i => SD_C[i] === k));
+  SD_UNITS.push([...Array(81).keys()].filter(i => SD_B[i] === k));
+}
+for(let i = 0; i < 81; i++) SD_PEERS[i] = [...Array(81).keys()].filter(j => j !== i && (SD_R[j] === SD_R[i] || SD_C[j] === SD_C[i] || SD_B[j] === SD_B[i]));
+const sdBits = m => { let n = 0; while(m){ m &= m - 1; n++; } return n; };
+
+// 백트래킹 풀이기: 해의 개수를 limit까지 셈 (rand=true면 무작위 순서로 첫 해를 g에 남김)
+function sdSolve(g, limit, rand){
+  const row = Array(9).fill(0), col = Array(9).fill(0), box = Array(9).fill(0);
+  for(let i = 0; i < 81; i++) if(g[i]){ const b = 1 << g[i]; row[SD_R[i]] |= b; col[SD_C[i]] |= b; box[SD_B[i]] |= b; }
+  let count = 0;
+  const rec = () => {
+    let best = -1, bestM = 0, bestN = 10;
+    for(let i = 0; i < 81; i++) if(!g[i]){
+      const m = ~(row[SD_R[i]] | col[SD_C[i]] | box[SD_B[i]]) & 0x3FE; const n = sdBits(m);
+      if(n < bestN){ bestN = n; best = i; bestM = m; if(n <= 1) break; }
+    }
+    if(best < 0){ count++; return; }
+    if(bestN === 0) return;
+    let ds = []; for(let d = 1; d <= 9; d++) if(bestM & (1 << d)) ds.push(d);
+    if(rand) ds = shuffle(ds);
+    const r = SD_R[best], c = SD_C[best], b = SD_B[best];
+    for(const d of ds){
+      const bit = 1 << d; g[best] = d; row[r] |= bit; col[c] |= bit; box[b] |= bit;
+      rec();
+      if(count >= limit) return; // 첫 해(rand) 또는 limit 도달 시 그대로 둠
+      g[best] = 0; row[r] &= ~bit; col[c] &= ~bit; box[b] &= ~bit;
+    }
+  };
+  rec(); return count;
+}
+// 기본 추론(네이키드·히든 싱글)만으로 끝까지 풀리는지
+function sdSingles(p){
+  const g = p.slice();
+  for(;;){
+    let prog = false; const cand = Array(81).fill(0);
+    for(let i = 0; i < 81; i++) if(!g[i]){
+      let m = 0x3FE; for(const j of SD_PEERS[i]) if(g[j]) m &= ~(1 << g[j]);
+      if(!m) return false; cand[i] = m;
+      if(sdBits(m) === 1){ g[i] = Math.log2(m); prog = true; }
+    }
+    if(prog) continue;
+    for(const u of SD_UNITS) for(let d = 1; d <= 9 && !prog; d++){
+      let pos = -1, n = 0, has = false;
+      for(const i of u){ if(g[i] === d){ has = true; break; } if(!g[i] && cand[i] & (1 << d)){ pos = i; n++; } }
+      if(!has && n === 1){ g[pos] = d; prog = true; }
+    }
+    if(!prog) return g.every(v => v);
+  }
+}
+function sdGenerate(level){
+  const L = SD_LEVELS[level];
+  const target = L.min + Math.floor(Math.random() * (L.max - L.min + 1));
+  const t0 = performance.now(); let best = null;
+  do{
+    const sol = Array(81).fill(0); sdSolve(sol, 1, true);
+    const p = sol.slice(); let clues = 81;
+    for(const i of shuffle([...Array(81).keys()])){
+      if(clues <= target) break;
+      const v = p[i]; p[i] = 0;
+      if(sdSolve(p.slice(), 2) !== 1 || (L.logic === 'singles' && !sdSingles(p))) p[i] = v; else clues--;
+    }
+    const okLogic = L.logic !== 'deeper' || !sdSingles(p);
+    const score = (clues > target ? clues - target : 0) * 10 + (okLogic ? 0 : 5);
+    if(!best || score < best.score) best = { puzzle: p, solution: sol, clues, score };
+  }while(best.score > 0 && performance.now() - t0 < 2500);
+  return best;
+}
+
+let SG = null; try{ SG = JSON.parse(localStorage.getItem(SD_KEY)); }catch(e){}
+let sdTimer = null, sdLastTick = 0, sdLastSave = 0;
+function sdRec(){ try{ return JSON.parse(localStorage.getItem(SD_REC)) || {}; }catch(e){ return {}; } }
+function sdSave(){ try{ localStorage.setItem(SD_KEY, JSON.stringify(SG)); }catch(e){} sdLastSave = Date.now(); }
+const sdTime = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+function viewSudoku(){
+  const rec = sdRec();
+  const lv = Object.entries(SD_LEVELS).map(([k, L]) => `<button class="${SG?.level === k ? 'on' : ''}" onclick="sdNew('${k}')">${L.name}<small>${L.min}~${L.max}개</small></button>`).join('');
+  return `<div class="wrap">
+    <div class="row between"><h2 style="margin:0">스도쿠</h2><span class="muted small">공부하다 잠깐 머리 식히기</span></div>
+    <div class="seg sd-lv">${lv}</div>
+    ${SG ? `<div class="sd-main">
+      <div>
+        <div class="sd-info"><span><b>${SD_LEVELS[SG.level].name}</b> · 시작 숫자 ${SG.clues}개</span><span>실수 <b id="sdMis">${SG.mistakes}</b> · 힌트 <b id="sdHint">${SG.hints}</b> · ⏱ <b id="sdTime">${sdTime(SG.elapsed)}</b></span></div>
+        <div class="sd-board" id="sdBoard"></div>
+      </div>
+      <div>
+        <div class="sd-tools">
+          <button onclick="sdUndo()"><i>↶</i>되돌리기</button>
+          <button onclick="sdErase()"><i>⌫</i>지우기</button>
+          <button id="sdNoteBtn" class="${SG.noteMode ? 'on' : ''}" onclick="sdToggleNote()"><i>✎</i>메모 ${SG.noteMode ? 'ON' : 'OFF'}</button>
+          <button onclick="sdHintCell()"><i>💡</i>힌트</button>
+        </div>
+        <div class="sd-pad ${SG.noteMode ? 'note' : ''}" id="sdPad"></div>
+        <label class="row small muted" style="gap:6px;margin-top:12px;cursor:pointer"><input type="checkbox" ${SG.check ? 'checked' : ''} onchange="SG.check=this.checked;sdSave();sdPaint()"> 틀린 숫자 바로 빨간색으로 표시</label>
+        <div class="row" style="margin-top:10px;gap:6px"><button class="btn sm" onclick="sdNew('${SG.level}')">새 게임 (같은 난이도)</button><button class="btn sm" onclick="sdRestart()">처음부터 다시</button></div>
+        <p class="small muted hide-m" style="margin-top:12px">키보드: 숫자 1~9 입력 · 방향키 이동 · Backspace 지우기 · N 메모 · Ctrl+Z 되돌리기</p>
+      </div>
+    </div>` : `<div class="card" style="margin-top:14px"><h3>난이도를 골라 시작하세요</h3>
+      <table><thead><tr><th>난이도</th><th>시작 숫자</th><th class="hide-m">특징</th></tr></thead><tbody>
+      ${Object.entries(SD_LEVELS).map(([k, L]) => `<tr class="click" onclick="sdNew('${k}')"><td><b>${L.name}</b></td><td>${L.min}~${L.max}개</td><td class="hide-m">${L.desc}</td></tr>`).join('')}
+      </tbody></table><p class="small muted" style="margin:10px 0 0">퍼즐은 매번 새로 만들어지며, 답이 하나뿐인 퍼즐만 나옵니다.</p></div>`}
+    <div class="card" style="margin-top:16px"><h3>기록</h3>
+      <table><thead><tr><th>난이도</th><th>완료</th><th>최고 기록</th><th class="hide-m">최근 완료</th></tr></thead><tbody>
+      ${Object.entries(SD_LEVELS).map(([k, L]) => { const r = rec[k]; return `<tr><td>${L.name}</td><td>${r?.count || 0}회</td><td>${r?.best ? sdTime(r.best) : '-'}</td><td class="hide-m">${r?.last ? fmtDate(r.last) : '-'}</td></tr>`; }).join('')}
+      </tbody></table></div>
+  </div>`;
+}
+function sdPaint(){
+  const board = $('#sdBoard'); if(!board || !SG) return;
+  const s = SG.sel, sv = s != null ? SG.vals[s] : 0;
+  let h = '';
+  for(let i = 0; i < 81; i++){
+    const v = SG.vals[i], given = !!SG.puzzle[i];
+    const cls = ['sd-c'];
+    if(SD_C[i] === 2 || SD_C[i] === 5) cls.push('br');
+    if(SD_R[i] === 2 || SD_R[i] === 5) cls.push('bb');
+    if(given) cls.push('g');
+    if(s != null){
+      if(i === s) cls.push('sel');
+      else if(sv && v === sv) cls.push('same');
+      else if(SD_R[i] === SD_R[s] || SD_C[i] === SD_C[s] || SD_B[i] === SD_B[s]) cls.push('peer');
+    }
+    if(!given && v && SG.check && v !== SG.solution[i]) cls.push('bad');
+    if(SG.hinted?.includes(i)) cls.push('hint');
+    let inner = v || '';
+    if(!v && SG.notes[i]){
+      inner = '<div class="sd-nt">' + [1,2,3,4,5,6,7,8,9].map(d => SG.notes[i] & (1 << d) ? `<span class="${d === sv ? 'hl' : ''}">${d}</span>` : '<span></span>').join('') + '</div>';
+    }
+    h += `<div class="${cls.join(' ')}" data-i="${i}">${inner}</div>`;
+  }
+  board.innerHTML = h;
+  board.onclick = e => { const c = e.target.closest('[data-i]'); if(c){ SG.sel = +c.dataset.i; sdPaint(); } };
+  const cnt = Array(10).fill(0); SG.vals.forEach((v, i) => { if(v && v === SG.solution[i]) cnt[v]++; });
+  $('#sdPad').innerHTML = [1,2,3,4,5,6,7,8,9].map(d => `<button class="${cnt[d] >= 9 ? 'full' : ''}" onclick="sdInput(${d})">${d}<small>${9 - cnt[d]}</small></button>`).join('');
+  $('#sdMis').textContent = SG.mistakes; $('#sdHint').textContent = SG.hints; $('#sdTime').textContent = sdTime(SG.elapsed);
+  sdStartTimer();
+}
+function sdStartTimer(){
+  if(sdTimer) return;
+  sdLastTick = Date.now();
+  sdTimer = setInterval(() => {
+    const now = Date.now(), dt = Math.min(now - sdLastTick, 2000); sdLastTick = now;
+    if(V.name !== 'sudoku' || !SG || SG.done){ clearInterval(sdTimer); sdTimer = null; if(SG) sdSave(); return; }
+    if(document.hidden || !$('#modal').classList.contains('hidden')) return;
+    SG.elapsed += dt; const t = $('#sdTime'); if(t) t.textContent = sdTime(SG.elapsed);
+    if(now - sdLastSave > 5000) sdSave();
+  }, 500);
+}
+document.addEventListener('visibilitychange', () => { if(SG && document.hidden) sdSave(); sdLastTick = Date.now(); });
+
+function sdNew(level){
+  if(SG && !SG.done && SG.vals.some((v, i) => v && !SG.puzzle[i]) && !confirm('진행 중인 게임이 있습니다. 새 게임을 시작할까요?')) return;
+  $('#main').innerHTML = `<div class="wrap"><h2>스도쿠</h2><div class="empty">${SD_LEVELS[level].name} 퍼즐을 만드는 중…</div></div>`;
+  setTimeout(() => {
+    const g = sdGenerate(level);
+    SG = { level, puzzle: g.puzzle, solution: g.solution, vals: g.puzzle.slice(), notes: Array(81).fill(0), clues: g.clues,
+      sel: null, noteMode: false, check: SG ? SG.check : true, mistakes: 0, hints: 0, hinted: [], elapsed: 0, done: false, undo: [], created: Date.now() };
+    sdSave(); render();
+  }, 30);
+}
+function sdRestart(){
+  if(!confirm('입력한 숫자를 모두 지우고 처음부터 다시 풀까요?')) return;
+  Object.assign(SG, { vals: SG.puzzle.slice(), notes: Array(81).fill(0), sel: null, mistakes: 0, hints: 0, hinted: [], elapsed: 0, done: false, undo: [] });
+  sdSave(); render();
+}
+function sdEditable(){ return SG && !SG.done && SG.sel != null && !SG.puzzle[SG.sel] && !SG.hinted.includes(SG.sel); }
+function sdPush(i){ SG.undo.push([i, SG.vals[i], SG.notes[i]]); if(SG.undo.length > 300) SG.undo.shift(); }
+function sdInput(d){
+  if(!sdEditable()) return;
+  const i = SG.sel;
+  if(SG.noteMode){
+    if(SG.vals[i]) return;
+    sdPush(i); SG.notes[i] ^= (1 << d);
+  }else{
+    sdPush(i);
+    if(SG.vals[i] === d){ SG.vals[i] = 0; }
+    else{
+      SG.vals[i] = d; SG.notes[i] = 0;
+      if(d !== SG.solution[i]) SG.mistakes++;
+      else SD_PEERS[i].forEach(j => SG.notes[j] &= ~(1 << d)); // 맞은 숫자는 주변 메모에서 자동 삭제
+    }
+  }
+  sdAfterMove();
+}
+function sdErase(){ if(!sdEditable()) return; const i = SG.sel; if(!SG.vals[i] && !SG.notes[i]) return; sdPush(i); SG.vals[i] = 0; SG.notes[i] = 0; sdAfterMove(); }
+function sdUndo(){
+  if(!SG || SG.done || !SG.undo.length) return;
+  const [i, v, n] = SG.undo.pop(); SG.vals[i] = v; SG.notes[i] = n; SG.sel = i; sdAfterMove();
+}
+function sdToggleNote(){
+  if(!SG) return; SG.noteMode = !SG.noteMode; sdSave();
+  const b = $('#sdNoteBtn'); if(b){ b.classList.toggle('on', SG.noteMode); b.innerHTML = `<i>✎</i>메모 ${SG.noteMode ? 'ON' : 'OFF'}`; }
+  $('#sdPad')?.classList.toggle('note', SG.noteMode);
+}
+function sdHintCell(){
+  if(!SG || SG.done) return;
+  let i = SG.sel;
+  if(i == null || SG.puzzle[i] || SG.vals[i] === SG.solution[i]){
+    const open = [...Array(81).keys()].filter(k => SG.vals[k] !== SG.solution[k]);
+    if(!open.length) return;
+    i = open[Math.floor(Math.random() * open.length)];
+  }
+  sdPush(i); SG.vals[i] = SG.solution[i]; SG.notes[i] = 0; SG.hinted.push(i); SG.hints++; SG.sel = i;
+  SD_PEERS[i].forEach(j => SG.notes[j] &= ~(1 << SG.solution[i]));
+  sdAfterMove();
+}
+function sdAfterMove(){
+  if(SG.vals.every((v, i) => v === SG.solution[i])){
+    SG.done = true; SG.sel = null;
+    const rec = sdRec(); const r = rec[SG.level] || { count: 0, best: 0 };
+    const isBest = !r.best || SG.elapsed < r.best;
+    r.count++; r.last = Date.now(); if(isBest) r.best = SG.elapsed; rec[SG.level] = r;
+    try{ localStorage.setItem(SD_REC, JSON.stringify(rec)); }catch(e){}
+    sdSave(); render();
+    showModal(`<div class="mbox" style="text-align:center"><h3>🎉 완성했습니다!</h3>
+      <p style="font-size:28px;font-weight:700;margin:6px 0">${sdTime(SG.elapsed)}</p>
+      <p class="muted">${SD_LEVELS[SG.level].name} · 실수 ${SG.mistakes}번 · 힌트 ${SG.hints}번${isBest ? '<br><b style="color:var(--ok)">이 난이도 최고 기록!</b>' : ` · 최고 기록 ${sdTime(r.best)}`}</p>
+      <div class="mfoot" style="justify-content:center"><button class="btn" onclick="closeModal();go({name:'home'})">공부하러 가기</button><button class="btn pri" onclick="closeModal();sdNew('${SG.level}')">한 판 더</button></div></div>`);
+    return;
+  }
+  sdSave(); sdPaint();
+}
+
 /* ---------- 단축키 ---------- */
+document.addEventListener('keydown', e => {
+  if(V.name !== 'sudoku' || !SG || !$('#modal').classList.contains('hidden')) return;
+  if(['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z'){ e.preventDefault(); sdUndo(); return; }
+  if(e.ctrlKey || e.metaKey || e.altKey) return;
+  const mv = { ArrowUp: -9, ArrowDown: 9, ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if(mv){
+    e.preventDefault();
+    let s = SG.sel ?? 40;
+    if(mv === -1 && SD_C[s] === 0) s += 8; else if(mv === 1 && SD_C[s] === 8) s -= 8; else s = (s + mv + 81) % 81;
+    SG.sel = s; sdPaint();
+  }
+  else if(/^[1-9]$/.test(e.key)) sdInput(+e.key);
+  else if(e.key === 'Backspace' || e.key === 'Delete' || e.key === '0'){ e.preventDefault(); sdErase(); }
+  else if(e.key.toLowerCase() === 'n') sdToggleNote();
+});
 document.addEventListener('keydown', e => {
   if(V.name !== 'quiz' || !QZ || !$('#modal').classList.contains('hidden')) return;
   if(['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
