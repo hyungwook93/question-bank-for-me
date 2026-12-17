@@ -169,7 +169,7 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;paddi
 .mp-mode{border:1px solid var(--line);background:#fff;border-radius:var(--r);padding:16px;text-align:left;cursor:pointer;display:flex;gap:12px;align-items:flex-start;font:inherit;color:inherit}
 .mp-mode:hover{border-color:#b9c6f5;background:#fafbff}
 .mp-mode .ic{font-size:26px;line-height:1.1}
-.mp-mode b{display:block;font-size:16px;margin-bottom:3px}
+.mp-mode b.nm{display:block;font-size:16px;margin-bottom:3px}
 .mp-q{max-width:640px;margin:14px auto 0}
 .mp-expr{font-size:clamp(24px,7vw,34px);font-weight:700;text-align:center;margin:10px 0 18px;font-variant-numeric:tabular-nums;word-break:keep-all}
 .mp-expr sup{font-size:.6em}
@@ -1493,7 +1493,7 @@ async function ghConnect(thenFile){
   try{
     // 어떤 파일에도 연결되지 않는 빈 데이터로 쓰기 권한만 확인 (저장소 내용은 바뀌지 않음)
     await ghApi('/git/blobs', { method: 'POST', body: { content: 'ok', encoding: 'utf-8' } }, t);
-    localStorage.setItem(GH_KEY, t); localStorage.removeItem(GH_AUTO); toast('GitHub에 연결했습니다. 자동 공유를 시작합니다.'); autoKick(true); sdSharePush();
+    localStorage.setItem(GH_KEY, t); localStorage.removeItem(GH_AUTO); toast('GitHub에 연결했습니다. 자동 공유를 시작합니다.'); autoKick(true); sdSharePush(); mpSharePush();
     if(!m.isConnected) return;
     if(thenFile) pubOpen(thenFile); else ghSettings();
   }catch(e){ m.textContent = e.message; b.disabled = false; }
@@ -1501,7 +1501,7 @@ async function ghConnect(thenFile){
 function ghSetAuto(on){
   if(on) localStorage.removeItem(GH_AUTO); else localStorage.setItem(GH_AUTO, '0');
   toast(on ? '자동 공유를 켰습니다.' : '자동 공유를 껐습니다. 공용 카테고리는 이 기기에서도 보기만 할 수 있습니다.');
-  if(on){ autoKick(true); sdSharePush(); } render();
+  if(on){ autoKick(true); sdSharePush(); mpSharePush(); } render();
 }
 function ghDisconnect(){ localStorage.removeItem(GH_KEY); closeModal(); toast('이 기기에서 토큰을 지웠습니다.'); }
 
@@ -2602,11 +2602,74 @@ function genMental(level){
 /* ---------- 화면 ---------- */
 function mpGen(mode, level){ return mode === 'op' ? genOp(level) : mode === 'seq' ? genSeq(level) : genGeo(level); }
 function mpRec(){ try{ return JSON.parse(localStorage.getItem(MP_KEY)) || {}; }catch(e){ return {}; } }
+/* 공용 최고 기록: 저장소 data/math-records.json (유형·난이도별 최고 점수와 시간, 개인정보 없음) */
+const MP_SHARED = 'kisa-math-shared', MP_PATH = 'data/math-records.json';
+let mpSharedAt = 0, mpPushing = null;
+function mpShared(){ try{ return JSON.parse(localStorage.getItem(MP_SHARED)) || {}; }catch(e){ return {}; } }
+function mpSharedSet(v){ try{ localStorage.setItem(MP_SHARED, JSON.stringify(v)); }catch(e){} }
+/* 점수가 높을수록, 같으면 시간이 짧을수록 좋은 기록 (암산은 점수만) */
+const mpBetter = (a, b) => !!a && (!b || a.score > b.score || (a.score === b.score && (a.time ?? Infinity) < (b.time ?? Infinity)));
+function mpClean(o){
+  const out = {};
+  for(const m of Object.keys(MP_MODES)) for(const l of Object.keys(MP_LV)){
+    const r = o?.[m]?.[l]; if(!r || !(r.score > 0)) continue;
+    (out[m] || (out[m] = {}))[l] = { score: Math.min(Math.round(r.score), m === 'mental' ? 999 : MP_N), time: m === 'mental' || !(r.time > 0) ? null : Math.round(r.time), at: +r.at || 0 };
+  }
+  return out;
+}
+function mpMerge(a, b){
+  const out = JSON.parse(JSON.stringify(a || {}));
+  for(const [m, ls] of Object.entries(b || {})) for(const [l, r] of Object.entries(ls)) if(mpBetter(r, out[m]?.[l])) (out[m] || (out[m] = {}))[l] = r;
+  return out;
+}
+function mpLocalBest(){
+  const rec = mpRec(), out = {};
+  for(const [m, ls] of Object.entries(rec)) for(const [l, r] of Object.entries(ls || {})) if(r?.best) (out[m] || (out[m] = {}))[l] = { score: r.best, time: r.bestTime || null, at: r.bestAt || r.last || 0 };
+  return mpClean(out);
+}
+const mpAhead = (mine, sh) => Object.entries(mine).some(([m, ls]) => Object.entries(ls).some(([l, r]) => mpBetter(r, sh[m]?.[l])));
+async function mpSharedLoad(force){
+  if(!force && Date.now() - mpSharedAt < 60000) return;
+  mpSharedAt = Date.now();
+  try{
+    const r = await fetch(MP_PATH + '?t=' + Date.now(), { cache: 'no-store' });
+    if(r.ok){ const j = await r.json(); mpSharedSet(mpMerge(mpShared(), mpClean(j.records))); }
+  }catch(e){}
+  if(V.name === 'math' && (!MP || MP.done)) render();
+  mpSharePush();
+}
+function mpSharePush(){
+  if(!ghAuto() || mpPushing || !mpAhead(mpLocalBest(), mpShared())) return mpPushing;
+  const api = `/contents/${MP_PATH.split('/').map(encodeURIComponent).join('/')}`;
+  mpPushing = (async () => {
+    for(let attempt = 0; attempt < 3; attempt++){
+      try{
+        let cur = {}, sha;
+        try{ const f = await ghApi(`${api}?ref=${GH.branch}`); sha = f.sha; cur = mpClean(JSON.parse(atob(f.content.replace(/\s/g, ''))).records); }
+        catch(e){ if(e.status !== 404) throw e; }
+        const mine = mpLocalBest(), merged = mpMerge(cur, mine);
+        if(mpAhead(mine, cur)){
+          const body = JSON.stringify({ version: 1, updatedAt: new Date().toISOString(), records: merged }, null, 2) + '\n';
+          await ghApi(api, { method: 'PUT', body: { message: '수학 퍼즐 최고 기록 갱신', content: btoa(body), branch: GH.branch, ...(sha ? { sha } : {}),
+            committer: { name: 'question-bank app', email: `${GH.owner}@users.noreply.github.com` } } });
+        }
+        mpSharedSet(mpMerge(mpShared(), merged));
+        if(V.name === 'math' && (!MP || MP.done)) render();
+        return true;
+      }catch(e){
+        if((e.status === 409 || e.status === 422) && attempt < 2){ await new Promise(r => setTimeout(r, 1500)); continue; }
+        console.warn('수학 퍼즐 기록 공유 실패', e); return false;
+      }
+    }
+  })().finally(() => { mpPushing = null; });
+  return mpPushing;
+}
+const mpFmt = (m, r) => !r ? '-' : m === 'mental' ? `${r.score}문제` : `${r.score}/${MP_N}${r.time ? ' · ' + sdTime(r.time) : ''}`;
 function mpRecLine(mode){
-  const r = mpRec()[mode]?.[mpLevel];
-  if(!r) return `<span class="small muted">${MP_LV[mpLevel]} · 아직 기록 없음</span>`;
-  return mode === 'mental' ? `<span class="small muted">${MP_LV[mpLevel]} · 최고 ${r.best}문제 · ${r.sets}판</span>`
-    : `<span class="small muted">${MP_LV[mpLevel]} · 최고 ${r.best}/${MP_N} · 정답률 ${Math.round(r.correct / Math.max(r.total, 1) * 100)}% · ${r.sets}세트</span>`;
+  const r = mpRec()[mode]?.[mpLevel], sh = mpShared()[mode]?.[mpLevel], mine = mpLocalBest()[mode]?.[mpLevel];
+  const ahead = mpBetter(mine, sh);
+  return `<span class="small" style="display:block;margin-top:6px">${MP_LV[mpLevel]} · 공용 최고 <b>${mpFmt(mode, sh)}</b></span>
+    <span class="small muted">${r ? `내 최고 ${mpFmt(mode, mine)}${ahead ? ' <span class="chip warn">미반영</span>' : ''} · ${mode === 'mental' ? `${r.sets}판` : `정답률 ${Math.round(r.correct / Math.max(r.total, 1) * 100)}% · ${r.sets}세트`}` : '내 기록 없음'}</span>`;
 }
 function mpSetLevel(k){ mpLevel = k; try{ localStorage.setItem(MP_LV_KEY, k); }catch(e){} render(); }
 function mpStart(mode){
@@ -2615,7 +2678,7 @@ function mpStart(mode){
   else{
     const qs = [], seen = new Set();
     for(let k = 0; qs.length < MP_N && k < MP_N * 20; k++){ const q = mpGen(mode, mpLevel); if(seen.has(q.body)) continue; seen.add(q.body); qs.push(q); }
-    MP = { mode, level: mpLevel, qs, i: 0, picks: [], correct: 0 };
+    MP = { mode, level: mpLevel, qs, i: 0, picks: [], correct: 0, start: Date.now() };
   }
   go({ name: 'math' });
 }
@@ -2637,8 +2700,15 @@ function mpFinish(){
   MP.done = true;
   const rec = mpRec(), m = rec[MP.mode] || (rec[MP.mode] = {}), r = m[MP.level] || (m[MP.level] = { sets: 0, correct: 0, total: 0, best: 0 });
   r.sets++; r.correct += MP.correct; r.total += MP.mode === 'mental' ? MP.correct + MP.wrong : MP.qs.length;
-  MP.prevBest = r.best; MP.newBest = MP.correct > r.best; if(MP.newBest) r.best = MP.correct; r.last = Date.now();
+  const mental = MP.mode === 'mental';
+  MP.time = mental ? null : Date.now() - MP.start;
+  const cur = { score: MP.correct, time: MP.time }, old = r.best ? { score: r.best, time: r.bestTime || null } : null;
+  MP.prev = old; MP.newBest = MP.correct > 0 && mpBetter(cur, old);
+  r.last = Date.now(); if(MP.newBest){ r.best = MP.correct; r.bestTime = MP.time; r.bestAt = r.last; }
+  MP.sharedPrev = mpShared()[MP.mode]?.[MP.level] || null;
+  MP.isTop = MP.correct > 0 && mpBetter(cur, MP.sharedPrev);
   try{ localStorage.setItem(MP_KEY, JSON.stringify(rec)); }catch(e){}
+  if(MP.isTop) mpSharePush();
   render();
 }
 function mpLeft(){ return Math.max(0, MP_SEC * 1000 - (Date.now() - MP.start)); }
@@ -2677,17 +2747,21 @@ function mpKey(k){
   } else miss();
 }
 function viewMath(){
+  if(!MP) setTimeout(() => mpSharedLoad(), 0);
   if(!MP) return `<div class="wrap">
     <div class="row between"><h2 style="margin:0">수학 퍼즐</h2><span class="muted small">두뇌 퀴즈 영상·암산 게임에 나오는 문제</span></div>
     <div class="seg" style="margin-top:6px">${Object.entries(MP_LV).map(([k, n]) => `<button class="${mpLevel === k ? 'on' : ''}" onclick="mpSetLevel('${k}')">${n}</button>`).join('')}</div>
-    <div class="mp-modes">${Object.entries(MP_MODES).map(([k, m]) => `<button class="mp-mode" onclick="mpStart('${k}')"><span class="ic">${m.icon}</span><span><b>${m.name}</b><span class="small">${m.desc}</span><br>${mpRecLine(k)}</span></button>`).join('')}</div>
-    <p class="small muted" style="margin-top:14px">문제는 매번 새로 만들어집니다. 퍼즐은 한 세트 ${MP_N}문제, 암산은 ${MP_SEC}초 동안 진행합니다.<br>“6 ÷ 2(1+2)”처럼 ×를 생략한 식은 해석에 따라 답이 둘로 갈리므로, 문제에는 × 기호를 모두 적습니다. (×·÷는 순위가 같아 앞에서부터: 6 ÷ 2 × (1+2) = 9)</p>
+    <div class="mp-modes">${Object.entries(MP_MODES).map(([k, m]) => `<button class="mp-mode" onclick="mpStart('${k}')"><span class="ic">${m.icon}</span><span><b class="nm">${m.name}</b><span class="small">${m.desc}</span>${mpRecLine(k)}</span></button>`).join('')}</div>
+    <p class="small muted" style="margin-top:14px">문제는 매번 새로 만들어집니다. 퍼즐은 한 세트 ${MP_N}문제, 암산은 ${MP_SEC}초 동안 진행합니다.<br>“6 ÷ 2(1+2)”처럼 ×를 생략한 식은 해석에 따라 답이 둘로 갈리므로, 문제에는 × 기호를 모두 적습니다. (×·÷는 순위가 같아 앞에서부터: 6 ÷ 2 × (1+2) = 9)<br>공용 최고 기록은 모든 기기가 함께 보는 기록입니다(점수가 같으면 더 빨리 푼 기록).${!ghAuto() && mpAhead(mpLocalBest(), mpShared()) ? ' <b>이 기기의 더 좋은 기록은 GitHub 연결(☰ → GitHub 연결 설정)을 한 기기에서만 공용에 올라갑니다.</b>' : ''}</p>
   </div>`;
   const M = MP_MODES[MP.mode], mental = MP.mode === 'mental';
   if(MP.done) return `<div class="wrap"><div class="mp-q"><div class="card" style="text-align:center">
       <h3 style="margin-bottom:4px">${M.icon} ${M.name} · ${MP_LV[MP.level]}</h3>
       <p style="font-size:34px;font-weight:700;margin:8px 0">${mental ? `${MP.correct}문제` : `${MP.correct} / ${MP.qs.length}`}</p>
-      <p class="muted">${MP.newBest ? '<b style="color:var(--ok)">최고 기록!</b>' : `최고 기록 ${MP.prevBest}${mental ? '문제' : ' / ' + MP_N}`}${mental ? ` · 틀림·패스 ${MP.wrong}` : ''}</p>
+      <p class="muted">${mental ? `틀림·패스 ${MP.wrong}` : `걸린 시간 ${sdTime(MP.time)}`}</p>
+      <p class="muted">${MP.isTop ? (ghAuto() ? '<b style="color:var(--ok)">공용 최고 기록 갱신!</b><br><span class="small">1~2분 뒤 모든 기기에 보입니다.</span>'
+          : '<b style="color:var(--ok)">공용 최고보다 좋은 기록!</b><br><span class="small">이 기기는 GitHub에 연결되지 않아 이 기록은 이 기기에만 저장됩니다.</span>')
+        : `${MP.newBest ? '<b style="color:var(--ok)">내 최고 기록!</b>' : `내 최고 ${mpFmt(MP.mode, MP.prev)}`} · 공용 최고 ${mpFmt(MP.mode, mpMerge(mpShared(), mpLocalBest())[MP.mode]?.[MP.level])}`}</p>
       <div class="row" style="justify-content:center;gap:8px;margin-top:10px"><button class="btn" onclick="mpQuit()">다른 유형</button><button class="btn pri" onclick="mpStart('${MP.mode}')">한 번 더</button></div>
     </div></div></div>`;
   if(mental){
@@ -2773,6 +2847,7 @@ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().c
   await syncShared(false);
   autoKick(true);
   sdSharedLoad(true);
+  mpSharedLoad(true);
 })();
 </script>
 </body>
