@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-17T07:01:03.150Z",
+  "updatedAt": "2026-12-17T07:57:18.655Z",
   "levels": {
     "expert": {
-      "best": 451014,
-      "at": 1797488918039,
-      "mistakes": 0,
+      "best": 340006,
+      "at": 1797494238186,
+      "mistakes": 3,
       "hints": 0
     }
   }
