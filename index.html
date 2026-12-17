@@ -247,7 +247,7 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;paddi
         <button class="btn sm" onclick="exportBackup()">백업 내보내기</button>
         <button class="btn sm" onclick="$('#backupInput').click()">백업 불러오기</button>
       </div>
-      <div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" onclick="syncShared(true)">공용 문제 새로고침</button><span id="syncInfo" class="small"></span></div>
+      <div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" onclick="autoFlush().then(() => syncShared(true))">공용 문제 새로고침</button><span id="syncInfo" class="small" role="status"></span></div>
       <div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" onclick="ghSettings()">GitHub 연결 설정</button></div>
     </div>
   </aside>
@@ -296,7 +296,7 @@ const DB = {
 
 let S = { categories: [], files: [], questions: [], stats: {}, history: [] };
 let saveTimer = null;
-function save(){ clearTimeout(saveTimer); saveTimer = setTimeout(() => DB.put('kv', 'state', S).catch(e => alert('저장 실패: ' + e)), 150); }
+function save(){ clearTimeout(saveTimer); saveTimer = setTimeout(() => DB.put('kv', 'state', S).catch(e => alert('저장 실패: ' + e)), 150); autoKick(); }
 
 /* 조회 도우미 */
 const cat = id => S.categories.find(c => c.id === id);
@@ -742,17 +742,19 @@ function saveCategory(){
 }
 function renameCategory(id){
   const c = cat(id); const n = prompt('새 카테고리 이름', c.name); if(!n || !n.trim()) return;
+  if(c.shared && c.name !== n.trim()){ autoDelDir(c.name); c.pending = Date.now(); S.files.filter(f => f.categoryId === id).forEach(f => autoDirty(f.id)); }
   c.name = n.trim(); save(); render();
 }
-async function deleteCategory(id){
+async function deleteCategory(id, silent){
   const c = cat(id); const qn = qsOfCat(id).length;
-  if(!confirm(`'${c.name}' 카테고리와 그 안의 파일 ${S.files.filter(f => f.categoryId === id).length}개, 문제 ${qn}개를 모두 삭제합니다. 되돌릴 수 없습니다. 계속할까요?`)) return;
+  if(!silent && !confirm(`'${c.name}' 카테고리와 그 안의 파일 ${S.files.filter(f => f.categoryId === id).length}개, 문제 ${qn}개를 모두 삭제합니다. 되돌릴 수 없습니다. 계속할까요?`)) return;
+  if(c.shared) autoDelDir(c.name);
   for(const f of S.files.filter(f => f.categoryId === id)) await DB.del('blobs', f.id).catch(() => {});
   S.questions.filter(q => q.categoryId === id).forEach(q => delete S.stats[q.id]);
   S.questions = S.questions.filter(q => q.categoryId !== id);
   S.files = S.files.filter(f => f.categoryId !== id);
   S.categories = S.categories.filter(x => x.id !== id);
-  save(); go({ name: 'home' });
+  save(); if(!silent || V.id === id || fileOf(V.id)?.categoryId === id) go({ name: 'home' }); else render();
 }
 function addChapter(cid){ const n = prompt('추가할 챕터(과목) 이름'); if(!n || !n.trim()) return; ensureChapter(cat(cid), n); save(); render(); }
 function renameChapter(cid, chId){
@@ -761,13 +763,14 @@ function renameChapter(cid, chId){
   const dup = c.chapters.find(x => x.name === n.trim() && x.id !== chId);
   if(dup){ if(!confirm(`'${dup.name}' 챕터가 이미 있습니다. 두 챕터를 합칠까요?`)) return; S.questions.forEach(q => { if(q.chapterId === chId) q.chapterId = dup.id; }); c.chapters = c.chapters.filter(x => x.id !== chId); }
   else ch.name = n.trim();
+  S.files.filter(f => f.categoryId === cid).forEach(f => autoDirty(f.id));
   save(); render();
 }
 function deleteChapter(cid, chId){
   const c = cat(cid); const ch = c.chapters.find(x => x.id === chId);
   const n = S.questions.filter(q => q.chapterId === chId).length;
   if(!confirm(`'${ch.name}' 챕터를 삭제합니다. 이 챕터의 문제 ${n}개는 삭제되지 않고 '미분류'로 옮겨집니다.`)) return;
-  S.questions.forEach(q => { if(q.chapterId === chId) q.chapterId = null; });
+  S.questions.forEach(q => { if(q.chapterId === chId){ q.chapterId = null; autoDirty(q.fileId); } });
   c.chapters = c.chapters.filter(x => x.id !== chId); save(); render();
 }
 
@@ -831,8 +834,8 @@ function viewCat(){
   else if(tab === 'wrong') body = catWrong(c, qs);
   return `<div class="wrap">
     <div class="row between"><div><h2>${esc(c.name)}</h2><span class="muted small">챕터 ${c.chapters.length}개 · 파일 ${files.length}개 · 문제 ${qs.length}개</span></div>
-      <div class="row"><button class="btn pri" onclick="go({name:'cat',id:'${c.id}',tab:'quiz'})">문제 풀기</button><button class="btn sm" ${qs.length ? '' : 'disabled'} onclick="exportExcel('cat','${c.id}')">엑셀로 내보내기</button>${c.shared ? '' : `<button class="btn sm" onclick="renameCategory('${c.id}')">이름 변경</button><button class="btn sm danger" onclick="deleteCategory('${c.id}')">삭제</button>`}</div></div>
-    ${c.shared ? `<div class="small muted" style="margin-top:6px"><span class="chip pri">공용</span> 저장소의 data/${esc(c.name)} 폴더에서 자동으로 받아오는 카테고리입니다. 공용 문서의 문제는 앱에서 수정할 수 없고, 저장소의 문서를 고치면 반영됩니다.</div>` : ''}
+      <div class="row"><button class="btn pri" onclick="go({name:'cat',id:'${c.id}',tab:'quiz'})">문제 풀기</button><button class="btn sm" ${qs.length ? '' : 'disabled'} onclick="exportExcel('cat','${c.id}')">엑셀로 내보내기</button>${canEdit(c) ? `${c.shared || ghAuto() ? '' : `<button class="btn sm" onclick="catPubOpen('${c.id}')">${c.pub ? '공용에 다시 올리기' : '카테고리 공용으로 올리기'}</button>`}<button class="btn sm" onclick="renameCategory('${c.id}')">이름 변경</button><button class="btn sm danger" onclick="deleteCategory('${c.id}')">삭제</button>` : ''}</div></div>
+    ${c.shared && ghAuto() ? `<div class="small muted" style="margin-top:6px"><span class="chip pri">공용</span> 모든 기기에 보이는 카테고리입니다. 이 기기에서 고치면 몇 초 뒤 자동으로 GitHub에 올라가고, 1~2분 뒤 다른 기기에도 반영됩니다.</div>` : c.shared ? `<div class="small muted" style="margin-top:6px"><span class="chip pri">공용</span> 저장소의 data/${esc(c.name)} 폴더에서 자동으로 받아오는 카테고리입니다. 공용 문서의 문제는 앱에서 수정할 수 없고, 저장소의 문서를 고치면 반영됩니다.</div>` : ''}
     <div class="tabs">${T('overview','개요 · 챕터')}${T('files','파일')}${T('questions','문제 목록')}${T('quiz','문제 풀기')}${T('wrong','오답노트 (' + qs.filter(q => S.stats[q.id]?.wrong).length + ')')}</div>
     ${body}
   </div>`;
@@ -846,7 +849,7 @@ function catOverview(c, qs, files){
       <div class="stat"><b>${qs.filter(q => !S.stats[q.id] || !(S.stats[q.id].c + S.stats[q.id].w)).length}</b><span>아직 안 푼 문제</span></div>
     </div>
     <div class="card">
-      <div class="row between"><h3 style="margin:0">챕터별 현황</h3>${c.shared ? '' : `<button class="btn sm" onclick="addChapter('${c.id}')">+ 챕터 추가</button>`}</div>
+      <div class="row between"><h3 style="margin:0">챕터별 현황</h3>${canEdit(c) ? `<button class="btn sm" onclick="addChapter('${c.id}')">+ 챕터 추가</button>` : ''}</div>
       ${groups.length ? `<table class="ch-table" style="margin-top:10px"><thead><tr><th>챕터</th><th>문제 수</th><th>정답률</th><th style="width:30%">학습 진도</th><th></th></tr></thead><tbody>
       ${groups.map(g => { const ac = accOf(g.qs); const done = g.qs.filter(q => S.stats[q.id] && S.stats[q.id].c + S.stats[q.id].w).length; return `<tr>
         <td><b>${esc(g.name)}</b></td><td data-l="문제 ">${g.qs.length}</td><td data-l="정답률 ">${ac.t ? ac.p + '%' : '-'}</td>
@@ -854,7 +857,7 @@ function catOverview(c, qs, files){
         <td class="ch-act" style="text-align:right;white-space:nowrap">
           <button class="btn sm" ${g.qs.length ? '' : 'disabled'} onclick="quickQuiz('${c.id}','chapter','${g.id}')">무작위 풀기</button>
           <button class="btn sm" onclick="go({name:'cat',id:'${c.id}',tab:'questions',ch:'${g.id ?? '__none'}'})">문제 보기</button>
-          ${g.id && !c.shared ? `<button class="btn sm" onclick="renameChapter('${c.id}','${g.id}')">이름</button><button class="btn sm danger" onclick="deleteChapter('${c.id}','${g.id}')">삭제</button>` : ''}
+          ${g.id && canEdit(c) ? `<button class="btn sm" onclick="renameChapter('${c.id}','${g.id}')">이름</button><button class="btn sm danger" onclick="deleteChapter('${c.id}','${g.id}')">삭제</button>` : ''}
         </td></tr>`; }).join('')}
       </tbody></table>` : '<div class="empty">챕터가 없습니다. 파일을 올리면 파일 안의 과목/챕터 정보로 자동 생성되며, 직접 추가할 수도 있습니다.</div>'}
     </div>
@@ -899,15 +902,15 @@ function viewFile(){
   const showAns = V.showAns !== false;
   return `<div class="wrap">
     <div class="small muted" style="margin-bottom:6px"><a style="cursor:pointer;color:var(--pri)" onclick="go({name:'cat',id:'${c.id}',tab:'files'})">${esc(c.name)}</a> › 파일</div>
-    <div class="row between"><div><h2>${esc(f.name)}</h2><span class="muted small">${f.shared ? '<span class="chip pri">공용</span> data/' + esc(f.path.replace(/^data\//, '')) + ' · ' : `<span class="chip">이 기기에만 저장</span>${f.pub ? `<span class="chip ok">공용으로 올림 ${fmtDate(f.pub.at)}</span>` : ''} `}${esc((f.ext || '').toUpperCase())} · ${f.size ? fmtSize(f.size) + ' · ' : ''}${fmtDate(f.uploaded)} 업로드 · 문제 ${qs.length}개 · 정답률 ${a.t ? a.p + '%' : '-'}</span></div>
+    <div class="row between"><div><h2>${esc(f.name)}</h2><span class="muted small">${f.shared ? '<span class="chip pri">공용</span> ' + (f.pubError ? `<span class="chip bad">공유 보류: ${esc(f.pubError)}</span> ` : f.dirty || f.pending ? '<span class="chip warn">공용 반영 대기</span> ' : '') + (f.path ? 'data/' + esc(f.path.replace(/^data\//, '')) + ' · ' : '') : `<span class="chip">이 기기에만 저장</span>${f.pub ? `<span class="chip ok">공용으로 올림 ${fmtDate(f.pub.at)}</span>` : ''} `}${esc((f.ext || '').toUpperCase())} · ${f.size ? fmtSize(f.size) + ' · ' : ''}${fmtDate(f.uploaded)} 업로드 · 문제 ${qs.length}개 · 정답률 ${a.t ? a.p + '%' : '-'}</span></div>
       <div class="row">
         <button class="btn pri" ${qs.length ? '' : 'disabled'} onclick="quickQuiz('${c.id}','file','${f.id}')">이 파일에서 무작위 풀기</button>
         ${f.hasBlob || f.shared ? `<button class="btn" onclick="openOriginal('${f.id}')">원본 파일 열기</button>` : ''}
         <button class="btn" onclick="printSummary('${f.id}')">정리본 인쇄</button>
         <button class="btn" ${qs.length ? '' : 'disabled'} onclick="exportExcel('file','${f.id}')">엑셀로 내보내기</button>
-        ${f.shared ? '' : `<button class="btn" ${qs.length ? '' : 'disabled'} onclick="pubOpen('${f.id}')">${f.pub ? '공용에 다시 올리기' : '공용으로 올리기'}</button>
+        ${canEdit(f) ? `${f.shared || ghAuto() ? '' : `<button class="btn" ${qs.length ? '' : 'disabled'} onclick="pubOpen('${f.id}')">${f.pub ? '공용에 다시 올리기' : '공용으로 올리기'}</button>`}
         <button class="btn" onclick="renameFile('${f.id}')">이름 변경</button>
-        <button class="btn danger" onclick="deleteFile('${f.id}')">삭제</button>`}
+        <button class="btn danger" onclick="deleteFile('${f.id}')">삭제</button>` : ''}
       </div></div>
     <div class="grid g2" style="margin-top:16px">
       <div class="card">
@@ -922,7 +925,7 @@ function viewFile(){
     <div class="card">
       <div class="row between"><h3 style="margin:0">문제 정리 (${qs.length})</h3>
         <div class="row"><label class="small"><input type="checkbox" ${showAns ? 'checked' : ''} onchange="V.showAns=this.checked;render()"> 정답·해설 표시</label>
-        ${f.shared ? '' : `<button class="btn sm" onclick="editQuestion(null,'${c.id}','${f.id}')">+ 문제 추가</button>`}</div></div>
+        ${canEdit(f) ? `<button class="btn sm" onclick="editQuestion(null,'${c.id}','${f.id}')">+ 문제 추가</button>` : ''}</div></div>
       ${groups.map(g => `<h3 style="margin:18px 0 4px;font-size:14px;color:var(--pri)">${esc(g.name)} <span class="muted small">(${g.qs.length})</span></h3>${g.qs.map((q, i) => qItemHtml(q, i + 1, showAns, true)).join('')}`).join('') || '<div class="empty">문제가 없습니다.</div>'}
     </div>
   </div>`;
@@ -937,7 +940,7 @@ function qItemHtml(q, n, showAns, editable){
         ${isMC(q) && !(q.answer || []).length ? '<span class="chip bad">정답 없음</span>' : ''}
         ${st && st.c + st.w ? `<span class="chip ${st.w > st.c ? 'bad' : 'ok'}">${st.c}/${st.c + st.w}</span>` : ''}
         ${st?.wrong ? '<span class="chip bad">오답</span>' : ''}
-        ${editable && !q.shared ? `<button class="btn sm" onclick="editQuestion('${q.id}')">수정</button>` : ''}
+        ${editable && canEdit(q) ? `<button class="btn sm" onclick="editQuestion('${q.id}')">수정</button>` : ''}
       </div>
     </div>
     ${isMC(q) ? `<div class="opts">${q.options.map((o, i) => `<div class="${showAns && q.answer.includes(i) ? 'correct' : ''}">${CIRCLE[i] || (i + 1)} ${esc(o)}</div>`).join('')}</div>` : ''}
@@ -946,11 +949,12 @@ function qItemHtml(q, n, showAns, editable){
 }
 let noteTimer = null;
 function saveFileNote(fid, v){ clearTimeout(noteTimer); noteTimer = setTimeout(() => { fileOf(fid).note = v; save(); }, 400); }
-function renameFile(fid){ const f = fileOf(fid); const n = prompt('파일 이름 변경', f.name); if(!n || !n.trim()) return; f.name = n.trim(); save(); render(); }
+function renameFile(fid){ const f = fileOf(fid); const n = prompt('파일 이름 변경', f.name); if(!n || !n.trim()) return; f.name = n.trim(); autoDirty(fid); save(); render(); }
 async function deleteFile(fid){
   const f = fileOf(fid); const qs = S.questions.filter(q => q.fileId === fid);
   if(!confirm(`'${f.name}' 파일과 이 파일에서 가져온 문제 ${qs.length}개를 삭제합니다. 되돌릴 수 없습니다. 계속할까요?`)) return;
   qs.forEach(q => delete S.stats[q.id]);
+  if(f.shared && f.path) autoDelPath(f.path);
   S.questions = S.questions.filter(q => q.fileId !== fid);
   S.files = S.files.filter(x => x.id !== fid);
   await DB.del('blobs', fid).catch(() => {});
@@ -989,7 +993,7 @@ function catQuestions(c, qs){
       <select style="width:200px" onchange="V.ch=this.value;V.limit=0;render()"><option value="">전체 챕터</option>${c.chapters.map(x => `<option value="${x.id}" ${fch === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="__none" ${fch === '__none' ? 'selected' : ''}>미분류</option></select>
       <select style="width:220px" onchange="V.ff=this.value;V.limit=0;render()"><option value="">전체 파일</option>${S.files.filter(f => f.categoryId === c.id).map(f => `<option value="${f.id}" ${ff === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select>
       <input type="search" style="flex:1;min-width:160px" placeholder="문제·보기·해설 검색" value="${esc(V.q || '')}" onchange="V.q=this.value;V.limit=0;render()">
-      <button class="btn sm" onclick="editQuestion(null,'${c.id}')">+ 문제 추가</button>
+      ${canEdit(c) ? `<button class="btn sm" onclick="editQuestion(null,'${c.id}')">+ 문제 추가</button>` : ''}
     </div>
     <p class="small muted">${list.length}개 문제${list.length > shown.length ? ` 중 ${shown.length}개 표시` : ''}</p>
     ${shown.map((q, i) => `<div class="small muted" style="margin-top:8px">${esc(chapterName(c, q.chapterId))} · ${esc(fileOf(q.fileId)?.name || '직접 입력')}${q.no ? ' · 원번호 ' + esc(q.no) : ''}</div>${qItemHtml(q, i + 1, true, true)}`).join('') || '<div class="empty">조건에 맞는 문제가 없습니다.</div>'}
@@ -1026,11 +1030,12 @@ function saveQuestion(qid, cid, fid){
   q.stem = stem; q.explanation = $('#eqExp').value.trim();
   if(options.length >= 2){ q.options = options; q.answer = parseAnswer(ansRaw, options.length); q.answerText = ''; }
   else { q.options = []; q.answer = []; q.answerText = ansRaw; }
+  autoDirty(q.fileId);
   save(); closeModal(); render(); toast('저장했습니다.');
 }
 function deleteQuestion(qid){
   if(!confirm('이 문제를 삭제할까요?')) return;
-  S.questions = S.questions.filter(q => q.id !== qid); delete S.stats[qid]; save(); closeModal(); render();
+  autoDirty(qOf(qid)?.fileId); S.questions = S.questions.filter(q => q.id !== qid); delete S.stats[qid]; save(); closeModal(); render();
 }
 
 /* ---------- 문제 풀기 설정 ---------- */
@@ -1302,14 +1307,30 @@ async function syncShared(manual){
       catalog = await r.json();
     }catch(e){ setSyncInfo(''); if(manual) toast('공용 문제 목록을 불러오지 못했습니다. (오프라인이거나 아직 배포되지 않음)'); return; }
     const want = new Map((catalog.files || []).map(f => [f.path, f]));
+    const wantCats = catalog.categories || null; // version 2: 파일 없는 카테고리·챕터 순서까지 공유
+    for(const cc of wantCats || []){
+      if(autoIgnored(`data/${cc.name}/category.json`)) continue;
+      let c = S.categories.find(x => x.shared && x.name === cc.name);
+      if(!c){ c = { id: uid(), name: cc.name, chapters: [], created: Date.now(), shared: true }; S.categories.push(c); }
+      if(c.pending) delete c.pending;
+      // 이 기기에서 고친 챕터가 아직 반영 전이거나, 올린 내용이 아직 빌드되기 전이면 예전 목록으로 덮지 않음
+      const localEdit = ghAuto() && c.pubSig !== undefined && catSig(c) !== c.pubSig;
+      const waiting = c.pubWant && JSON.stringify(cc.chapters) !== c.pubWant && Date.now() - c.pubWantAt < 9e5;
+      if(c.pubWant && !waiting){ delete c.pubWant; delete c.pubWantAt; }
+      if(localEdit || waiting){ c.keep = true; continue; }
+      c.order = cc.chapters; cc.chapters.forEach(n => ensureChapter(c, n));
+    }
     let added = 0, updated = 0, removed = 0; const failed = [];
-    for(const f of S.files.filter(f => f.shared && !want.has(f.path))){
+    for(const f of S.files.filter(f => f.shared && !want.has(f.path) && !f.dirty && !f.pubError && !(f.pending && Date.now() - f.pending < 9e5))){
       S.questions = S.questions.filter(q => q.fileId !== f.id);
       S.files = S.files.filter(x => x.id !== f.id); removed++;
     }
     for(const cf of want.values()){
+      if(autoIgnored(cf.path)) continue;
       const ex = S.files.find(f => f.shared && f.path === cf.path);
-      if(ex && ex.sha === cf.sha) continue;
+      if(ex && ex.dirty) continue; // 이 기기에서 고친 내용이 아직 반영 전
+      if(ex && ex.pending && ex.pubSha !== cf.sha && Date.now() - ex.pending < 9e5) continue;
+      if(ex && ex.sha === cf.sha){ if(ex.pending) delete ex.pending; continue; }
       setSyncInfo(`받는 중: ${cf.name}`);
       try{
         const resp = await fetch(encodePath(cf.path) + '?v=' + cf.sha, { cache: 'no-store' });
@@ -1318,23 +1339,37 @@ async function syncShared(manual){
         let c = S.categories.find(x => x.shared && x.name === cf.category);
         if(!c){ c = { id: uid(), name: cf.category, chapters: [], created: Date.now(), shared: true }; S.categories.push(c); }
         const fid = ex ? ex.id : uid();
+        // 같은 문제(문제 글·순번 동일)의 풀이 기록은 새 ID로 이어 붙임
+        const oldIds = {}, oseen = {};
+        S.questions.filter(q => q.fileId === fid).forEach(q => { oseen[q.stem] = (oseen[q.stem] || 0) + 1; oldIds[q.stem + '|' + oseen[q.stem]] = q.id; });
         S.questions = S.questions.filter(q => q.fileId !== fid);
-        const seen = {};
+        const seen = {}, nseen = {};
         r.questions.forEach(q => {
           const base = cf.path + '|' + q.stem; seen[base] = (seen[base] || 0) + 1;
           const mc = q.options.length >= 2;
-          S.questions.push({ id: 'sh_' + strHash(base + '|' + seen[base]), categoryId: c.id, fileId: fid, chapterId: ensureChapter(c, q.chapter || cf.chapter),
+          nseen[q.stem] = (nseen[q.stem] || 0) + 1;
+          const nid = 'sh_' + strHash(base + '|' + seen[base]), oid = oldIds[q.stem + '|' + nseen[q.stem]];
+          if(oid && oid !== nid && S.stats[oid] && !S.stats[nid]) S.stats[nid] = S.stats[oid];
+          S.questions.push({ id: nid, categoryId: c.id, fileId: fid, chapterId: ensureChapter(c, q.chapter || cf.chapter),
             no: q.no || '', stem: q.stem, options: mc ? q.options : [], answer: mc ? (q.answer || []) : [], answerText: mc ? '' : (q.answerText || ''),
             explanation: q.explanation || '', created: Date.now(), shared: true });
         });
         const ext = cf.name.split('.').pop().toLowerCase();
-        if(ex){ Object.assign(ex, { sha: cf.sha, size: cf.size, name: cf.name, ext, uploaded: Date.now(), categoryId: c.id }); updated++; }
+        if(ex){ Object.assign(ex, { sha: cf.sha, size: cf.size, name: cf.name, ext, uploaded: Date.now(), categoryId: c.id }); delete ex.pending; updated++; }
         else { S.files.push({ id: fid, categoryId: c.id, name: cf.name, ext, size: cf.size, uploaded: Date.now(), note: '', shared: true, path: cf.path, sha: cf.sha, hasBlob: false }); added++; }
       }catch(e){ console.error(e); failed.push(cf.name); }
     }
     // 비어 있는 공용 카테고리·챕터 정리, 사라진 문제의 기록 정리
-    S.categories = S.categories.filter(c => !c.shared || S.files.some(f => f.categoryId === c.id));
-    S.categories.filter(c => c.shared).forEach(c => { c.chapters = c.chapters.filter(ch => S.questions.some(q => q.chapterId === ch.id)); });
+    S.categories = S.categories.filter(c => !c.shared || S.files.some(f => f.categoryId === c.id) || wantCats?.some(x => x.name === c.name) || (c.pending && Date.now() - c.pending < 9e5));
+    S.pubGone = (S.pubGone || []).filter(e => Date.now() - e.at < 9e5 && (e.path ? want.has(e.path) : [...want.keys()].some(k => k.startsWith(e.dir + '/')) || wantCats?.some(x => 'data/' + x.name === e.dir)));
+    S.categories.filter(c => c.shared).forEach(c => {
+      if(c.keep){ delete c.keep; return; } // 반영 전인 챕터 변경은 그대로 둠
+      if(wantCats && !wantCats.some(x => x.name === c.name)) return; // 아직 공용 목록에 없는(반영 대기) 카테고리는 건드리지 않음
+      const ord = (wantCats && wantCats.find(x => x.name === c.name)?.chapters) || [];
+      c.chapters = c.chapters.filter(ch => ord.includes(ch.name) || S.questions.some(q => q.chapterId === ch.id));
+      const at = n => { const i = ord.indexOf(n); return i < 0 ? 1e9 : i; };
+      c.chapters = c.chapters.map((ch, i) => [ch, i]).sort((a, b) => at(a[0].name) - at(b[0].name) || a[1] - b[1]).map(x => x[0]);
+    });
     const alive = new Set(S.questions.map(q => q.id));
     Object.keys(S.stats).forEach(k => { if(!alive.has(k)) delete S.stats[k]; });
     S.sharedSyncAt = Date.now();
@@ -1368,7 +1403,7 @@ function buildExcel(kind, id){
   const ws = XLSX.utils.aoa_to_sheet(rows);
   ws['!cols'] = [{ wch: 22 }, { wch: 6 }, { wch: 50 }, ...Array(maxOpt).fill({ wch: 18 }), { wch: 10 }, { wch: 40 }];
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '문제은행');
-  return { wb, rows, name, count: qs.length };
+  return { wb, rows, name, qs, count: qs.length };
 }
 function exportExcel(kind, id){
   const x = buildExcel(kind, id); if(!x) return;
@@ -1383,6 +1418,9 @@ function exportExcel(kind, id){
 const GH = { owner: 'hyungwook93', repo: 'question-bank-for-me', branch: 'main', site: 'https://hyungwook93.github.io/question-bank-for-me/' };
 const GH_KEY = 'kisa-gh-token';
 const GH_NEW = 'https://github.com/settings/personal-access-tokens/new?name=question-bank&expires_in=90&contents=write';
+const GH_AUTO = 'kisa-gh-auto';
+const ghAuto = () => !!ghToken() && localStorage.getItem(GH_AUTO) !== '0';
+const canEdit = x => !x?.shared || ghAuto();
 const ghToken = () => { try{ return localStorage.getItem(GH_KEY) || ''; }catch(e){ return ''; } };
 async function ghApi(path, opt = {}, token = ghToken()){
   let r;
@@ -1401,7 +1439,8 @@ function ghSettings(thenFile){
   toggleSide(false);
   const on = !!ghToken();
   showModal(`<div class="mbox"><h3>GitHub 연결 설정</h3>
-    <p class="small">${on ? '<span class="chip ok">연결됨</span> 이 기기에서 공용으로 올리기를 쓸 수 있습니다.' : '올리기를 쓸 기기에서 한 번만 하면 됩니다. 문제를 풀기만 하는 기기에는 필요 없습니다.'}</p>
+    <p class="small">${on ? '<span class="chip ok">연결됨</span>' : '문제를 추가·수정할 기기에서 한 번만 하면 됩니다. 문제를 풀기만 하는 기기에는 필요 없습니다.'}</p>
+    ${on ? `<label class="row small" style="gap:8px;flex-wrap:nowrap;align-items:flex-start;cursor:pointer;margin-bottom:6px"><input type="checkbox" ${ghAuto() ? 'checked' : ''} onchange="ghSetAuto(this.checked)" style="margin-top:3px"><span><b>자동 공유</b> — 이 기기에서 만들거나 고친 카테고리·파일·문제를 자동으로 공용(모든 기기)에 반영합니다.</span></label>` : `<div class="feedback small" style="background:var(--pri-soft)">연결하면 <b>자동 공유</b>가 켜집니다. 이 기기의 카테고리·파일·문제${S.categories.some(c => !c.shared) ? ` (지금 있는 내 카테고리 ${S.categories.filter(c => !c.shared).length}개 포함)` : ''}가 공개 저장소에 올라가 모든 기기에 나타납니다. 개인정보로 보이는 내용이 있는 파일은 올리지 않고 보류합니다.</div>`}
     <ol class="small" style="padding-left:20px;margin:8px 0">
       <li><a href="${GH_NEW}" target="_blank" rel="noopener">GitHub 토큰 만들기</a>를 엽니다.</li>
       <li>Repository access에서 <b>Only select repositories</b>를 고르고 <b>${GH.repo}</b>만 선택합니다.</li>
@@ -1420,10 +1459,15 @@ async function ghConnect(thenFile){
   try{
     // 어떤 파일에도 연결되지 않는 빈 데이터로 쓰기 권한만 확인 (저장소 내용은 바뀌지 않음)
     await ghApi('/git/blobs', { method: 'POST', body: { content: 'ok', encoding: 'utf-8' } }, t);
-    localStorage.setItem(GH_KEY, t); toast('GitHub에 연결했습니다.');
+    localStorage.setItem(GH_KEY, t); localStorage.removeItem(GH_AUTO); toast('GitHub에 연결했습니다. 자동 공유를 시작합니다.'); autoKick(true);
     if(!m.isConnected) return;
     if(thenFile) pubOpen(thenFile); else ghSettings();
   }catch(e){ m.textContent = e.message; b.disabled = false; }
+}
+function ghSetAuto(on){
+  if(on) localStorage.removeItem(GH_AUTO); else localStorage.setItem(GH_AUTO, '0');
+  toast(on ? '자동 공유를 켰습니다.' : '자동 공유를 껐습니다. 공용 카테고리는 이 기기에서도 보기만 할 수 있습니다.');
+  if(on) autoKick(true); render();
 }
 function ghDisconnect(){ localStorage.removeItem(GH_KEY); closeModal(); toast('이 기기에서 토큰을 지웠습니다.'); }
 
@@ -1480,21 +1524,23 @@ async function pubStart(fid){
     const res = await ghApi(api, { method: 'PUT', body: { message: `공용 문제 ${old ? '수정' : '추가'}: ${folder}/${name}.xlsx`, content: bytesToB64(bytes), branch: GH.branch, sha: old?.sha, committer: who, author: who } });
     const f = fileOf(fid); if(f){ f.pub = { path, at: Date.now() }; save(); if(V.name === 'file' && V.id === fid) render(); }
     job.step = 1; pubPaint(job);
-    await pubWatch(job, sha, res.commit.sha);
+    await pubWatch(job, [{ path, sha }], res.commit.sha);
   }catch(e){ job.error = e.message; pubPaint(job); if(!$('#pubSteps')) toast('공용으로 올리기 실패: ' + e.message); }
 }
 const PUB_POLL = { every: 8000, max: 420000 };
-async function pubWatch(job, sha, commit){
+async function pubWatch(job, expect, commit, catName){
   const t0 = Date.now();
   while(Date.now() - t0 < PUB_POLL.max){
     await new Promise(r => setTimeout(r, PUB_POLL.every));
     // 실제 사이트의 문서 목록에 이 파일이 나타나면 빌드·배포가 끝난 것
     try{
       const r = await fetch(`${GH.site}data/catalog.json?t=${Date.now()}`, { cache: 'no-store' });
-      if(r.ok && ((await r.json()).files || []).some(f => f.path === job.path && f.sha === sha)){
+      const cl = r.ok ? await r.json() : null;
+      if(cl && expect.every(e => (cl.files || []).some(f => f.path === e.path && f.sha === e.sha)) && (!catName || (cl.categories || []).some(x => x.name === catName))){
         job.step = 2; pubPaint(job);
         while(syncing) await new Promise(r => setTimeout(r, 300));
         if(location.href.startsWith(GH.site)) await syncShared(false);
+        if(job.after) await job.after();
         job.step = 3; pubPaint(job); if(!$('#pubSteps')) toast('공용 문제가 모든 기기에 반영되었습니다.');
         return;
       }
@@ -1506,6 +1552,238 @@ async function pubWatch(job, sha, commit){
   }
   job.note = '예상보다 오래 걸리고 있습니다. 나중에 앱을 열면 자동으로 반영됩니다.'; pubPaint(job);
 }
+/* =========================================================
+   자동 공유 — GitHub에 연결한 기기에서 바뀐 내용을 모아 몇 초 뒤 커밋 하나로 반영
+   ========================================================= */
+const catSig = c => JSON.stringify(c.chapters.map(x => x.name));
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+const sha16 = async bytes => hex(await crypto.subtle.digest('SHA-1', bytes)).slice(0, 16);
+async function gitSha(bytes){ const h = new TextEncoder().encode(`blob ${bytes.length}\0`); const a = new Uint8Array(h.length + bytes.length); a.set(h); a.set(bytes, h.length); return hex(await crypto.subtle.digest('SHA-1', a)); }
+function autoDirty(fid){ const f = fileOf(fid); if(f && f.shared){ f.dirty = Date.now() + Math.random(); delete f.pubError; } }
+function autoDelPath(p){ if(p) (S.pubDel ||= []).push({ path: p }); }
+function autoDelDir(name){ (S.pubDel ||= []).push({ dir: 'data/' + pubClean(name) }); }
+// 지우는 중이거나 방금 지운 경로는 예전 공용 목록에서 다시 살아나지 않게 함 (같은 이름을 새로 만든 경우는 제외)
+function autoIgnored(path){
+  if(S.files.some(f => f.shared && f.path === path)) return false;
+  const top = path.split('/')[1];
+  return [...(S.pubDel || []), ...(S.pubGone || [])].some(e => e.path === path || (e.dir && path.startsWith(e.dir + '/') && !S.categories.some(c => c.shared && pubClean(c.name) === top)));
+}
+function autoAdopt(){
+  for(const c of S.categories.filter(c => !c.shared)){
+    const same = S.categories.find(x => x.shared && x.name === c.name);
+    if(same){ // 같은 이름의 공용 카테고리가 있으면 합침
+      const map = {}; c.chapters.forEach(ch => { map[ch.id] = ensureChapter(same, ch.name); });
+      S.files.filter(f => f.categoryId === c.id).forEach(f => { f.categoryId = same.id; });
+      S.questions.filter(q => q.categoryId === c.id).forEach(q => { q.categoryId = same.id; q.chapterId = q.chapterId ? map[q.chapterId] || null : null; });
+      S.history.forEach(h => { if(h.categoryId === c.id) h.categoryId = same.id; });
+      S.categories = S.categories.filter(x => x !== c);
+      if(V.id === c.id) V = { ...V, id: same.id };
+    }else{ c.shared = true; c.pending = Date.now(); }
+  }
+  const sc = new Set(S.categories.filter(c => c.shared).map(c => c.id));
+  for(const f of S.files) if(sc.has(f.categoryId) && !f.shared){ f.shared = true; autoDirty(f.id); }
+  for(const q of S.questions) if(sc.has(q.categoryId) && !q.shared){ q.shared = true; autoDirty(q.fileId); }
+}
+function autoNeeds(){
+  return S.categories.some(c => !c.shared || ((catSig(c) !== c.pubSig || pubClean(c.name) !== c.pubFolder) && c.pubErrSig !== catSig(c) + '|' + c.name))
+    || S.files.some(f => f.shared && f.dirty && !f.pubError) || (S.pubDel || []).length > 0
+    || S.questions.some(q => !q.shared && cat(q.categoryId)?.shared);
+}
+let autoTimer = null, autoBusy = false, autoAgain = false, autoFailAt = 0, autoConflicts = 0;
+const AUTO = { delay: 2500, retry: 30000, poll: 8000, max: 420000 };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function autoKick(now){
+  if(!ghAuto()) return;
+  clearTimeout(autoTimer);
+  autoTimer = setTimeout(autoFlush, now ? 50 : Date.now() - autoFailAt < AUTO.retry ? AUTO.retry : AUTO.delay);
+}
+async function autoFlush(){
+  if(!ghAuto()) return;
+  if(autoBusy){ autoAgain = true; return; }
+  autoAdopt();
+  if(!autoNeeds()) return;
+  autoBusy = true; setSyncInfo('공용에 반영 중…');
+  const blocked = [];
+  try{
+    const head = (await ghApi(`/git/ref/heads/${GH.branch}`)).object.sha;
+    const baseTree = (await ghApi(`/git/commits/${head}`)).tree.sha;
+    const listing = await ghApi(`/git/trees/${baseTree}?recursive=1`);
+    const repo = new Map(listing.tree.filter(e => e.type === 'blob').map(e => [e.path.normalize('NFC'), { sha: e.sha, path: e.path }]));
+    const entries = [], expect = [], gone = [], after = [], outs = [], desired = new Set();
+    S.files.filter(f => f.shared && !f.dirty && f.path).forEach(f => desired.add(f.path));
+    for(const c of S.categories.filter(c => c.shared)){
+      const folder = pubClean(c.name), sig = catSig(c);
+      const bad = findPersonal(c.name) || c.chapters.map(x => findPersonal(x.name)).find(Boolean);
+      if(bad || !folder){ c.pubErrSig = sig + '|' + c.name; blocked.push(`${c.name} (${bad || '이름'})`); continue; }
+      const cj = `data/${folder}/category.json`; desired.add(cj);
+      const content = JSON.stringify({ chapters: JSON.parse(sig) }, null, 1) + '\n';
+      const changed = await gitSha(new TextEncoder().encode(content)) !== repo.get(cj)?.sha;
+      if(changed) entries.push({ path: cj, mode: '100644', type: 'blob', content });
+      after.push(() => { c.pubSig = sig; c.pubFolder = folder; if(changed){ c.pubWant = sig; c.pubWantAt = Date.now(); } delete c.pubErrSig; });
+      for(const f of S.files.filter(f => f.categoryId === c.id && f.shared && f.dirty && !f.pubError)){
+        const tok = f.dirty, x = buildExcel('file', f.id);
+        if(!x){ outs.push({ f, tok, empty: true }); continue; } // 문제가 모두 지워진 파일
+        const hit = [f.name, ...x.rows.slice(1).flat()].map(findPersonal).find(Boolean);
+        if(hit){ const row = x.rows.slice(1).find(r => r.some(v => findPersonal(v))); f.pubError = `${hit} 의심${row ? ` (${row[1]}번)` : ''}`; blocked.push(`${f.name}: ${f.pubError}`); continue; }
+        const parts = (f.path || '').split('/'), sub = parts.length > 3 ? parts.slice(2, -1).join('/') + '/' : '';
+        const stem = pubClean(f.name.replace(/\.(xlsx|xls|xlsm|csv|pdf|txt)$/i, '')) || '문제';
+        let np = `data/${folder}/${sub}${stem}.xlsx`, k = 2;
+        while(desired.has(np)) np = `data/${folder}/${sub}${stem} (${k++}).xlsx`;
+        desired.add(np);
+        const bytes = new Uint8Array(XLSX.write(x.wb, { type: 'array', bookType: 'xlsx' }));
+        const sh = await sha16(bytes);
+        const blob = await ghApi('/git/blobs', { method: 'POST', body: { content: bytesToB64(bytes), encoding: 'base64' } });
+        entries.push({ path: np, mode: '100644', type: 'blob', sha: blob.sha }); expect.push({ path: np, sha: sh });
+        outs.push({ f, tok, np, sh });
+      }
+    }
+    // 지울 경로: 옮겨진 파일의 옛 경로, 비워진 파일, 지운 파일·카테고리
+    const deleted = new Set();
+    const del = p => { const r = repo.get(p); if(r && !desired.has(p) && !deleted.has(p)){ deleted.add(p); entries.push({ path: r.path, mode: '100644', type: 'blob', sha: null }); gone.push({ path: p, at: Date.now() }); } };
+    outs.forEach(o => { if(o.f.path && o.f.path !== o.np) del(o.f.path); });
+    const delQueue = (S.pubDel || []).slice();
+    delQueue.forEach(e => {
+      if(e.path) del(e.path);
+      else { for(const p of [...repo.keys()]) if(p.startsWith(e.dir + '/')) del(p); gone.push({ dir: e.dir, at: Date.now() }); }
+    });
+    const apply = () => {
+      after.forEach(fn => fn());
+      outs.forEach(o => {
+        if(o.empty){ if(o.f.dirty === o.tok) S.files = S.files.filter(y => y !== o.f); return; }
+        Object.assign(o.f, { path: o.np, pubSha: o.sh, pending: Date.now() });
+        if(o.f.dirty === o.tok) o.f.dirty = false;
+      });
+      S.pubDel = (S.pubDel || []).filter(e => !delQueue.includes(e));
+      (S.pubGone ||= []).push(...gone);
+      save(); if(V.name !== 'quiz') render();
+    };
+    if(!entries.length){ apply(); setSyncInfo(''); return; }
+    const t = await ghApi('/git/trees', { method: 'POST', body: { base_tree: baseTree, tree: entries } });
+    const who = { name: 'question-bank app', email: GH.owner + '@users.noreply.github.com' };
+    const n = expect.length, d = gone.length;
+    const cm = await ghApi('/git/commits', { method: 'POST', body: { message: `앱에서 공용 문제 자동 반영${n ? ` · 파일 ${n}개` : ''}${d ? ` · 삭제 ${d}개` : ''}`, tree: t.sha, parents: [head], author: who, committer: who } });
+    try{ await ghApi(`/git/refs/heads/${GH.branch}`, { method: 'PATCH', body: { sha: cm.sha, force: false } }); }
+    catch(e){ if((e.status === 409 || e.status === 422) && autoConflicts++ < 2){ autoAgain = true; return; } throw e; } // 그사이 저장소가 바뀌면 다시 계산
+    autoConflicts = 0; autoFailAt = 0;
+    apply();
+    autoWatch(expect, gone.filter(g => g.path).map(g => g.path), cm.sha);
+  }catch(e){
+    autoFailAt = Date.now(); autoConflicts = 0; setSyncInfo('공용 반영 실패');
+    toast('공용에 반영하지 못했습니다: ' + e.message + ' (잠시 뒤 다시 시도합니다)'); autoKick();
+  }finally{
+    autoBusy = false;
+    if(blocked.length){ toast(`개인정보로 보이는 내용이 있어 공용에 올리지 않았습니다: ${blocked.slice(0, 3).join(', ')}${blocked.length > 3 ? ` 외 ${blocked.length - 3}개` : ''}`); save(); if(V.name !== 'quiz') render(); }
+    if(autoAgain){ autoAgain = false; autoKick(true); }
+  }
+}
+async function autoWatch(expect, gonePaths, commit){
+  const t0 = Date.now();
+  setSyncInfo('공용 빌드 대기…');
+  while(Date.now() - t0 < AUTO.max){
+    await sleep(AUTO.poll);
+    try{
+      const r = await fetch(`${GH.site}data/catalog.json?t=${Date.now()}`, { cache: 'no-store' });
+      const cl = r.ok ? await r.json() : null, fl = cl?.files || [];
+      if(cl && expect.every(e => fl.some(f => f.path === e.path && f.sha === e.sha)) && gonePaths.every(p => !fl.some(f => f.path === p))){
+        while(syncing) await sleep(300);
+        if(location.href.startsWith(GH.site)) await syncShared(false); else setSyncInfo('');
+        toast('공용에 반영했습니다. 다른 기기에서도 보입니다.');
+        return;
+      }
+    }catch(e){}
+    let run = null;
+    try{ run = (await ghApi(`/actions/runs?head_sha=${commit}`)).workflow_runs?.[0]; }catch(e){}
+    if(run?.status === 'completed' && run.conclusion === 'failure'){ setSyncInfo('빌드 실패'); toast('GitHub에는 올렸지만 빌드가 실패했습니다. GitHub의 Actions 화면을 확인해 주세요.'); return; }
+    setSyncInfo(run?.status === 'in_progress' ? '공용 빌드 중…' : '공용 반영 대기…');
+  }
+  setSyncInfo('');
+}
+/* ---------- 카테고리 통째로 공용으로 올리기 (커밋 하나) ---------- */
+function catPubPlan(c, folder){
+  const used = new Set();
+  return S.files.filter(f => f.categoryId === c.id && S.questions.some(q => q.fileId === f.id)).map(f => {
+    const base = pubClean(f.name.replace(/\.[^.]+$/, '')) || '문제';
+    let n = base, k = 2; while(used.has(n.toLowerCase())) n = `${base} (${k++})`; used.add(n.toLowerCase());
+    return { f, path: `data/${folder}/${n}.xlsx` };
+  });
+}
+function catPubOpen(cid){
+  if(!ghToken()) return ghSettings();
+  const c = cat(cid); if(!c) return;
+  const folder = c.pub?.folder || pubClean(c.name);
+  const plan = catPubPlan(c, folder);
+  const live = location.href.startsWith(GH.site);
+  showModal(`<div class="mbox"><h3>카테고리 공용으로 올리기</h3>
+    <p class="small">카테고리 이름, 챕터 ${c.chapters.length}개의 구성과 아래 파일들의 문제를 한 번에 올립니다. 모든 기기에 공용 카테고리로 나타납니다. 원본 파일, 메모, 풀이 기록은 올리지 않습니다.</p>
+    <label class="f" for="cpCat">공용 카테고리 이름</label><input type="text" id="cpCat" list="pubCats" value="${esc(folder)}">
+    <datalist id="pubCats">${S.categories.filter(k => k.shared).map(k => `<option value="${esc(k.name)}">`).join('')}</datalist>
+    <label class="f">올릴 파일 (${plan.length}개)</label>
+    ${plan.length ? `<div class="check-list">${plan.map((p, i) => `<label><input type="checkbox" class="cpFile" value="${i}" checked> ${esc(p.f.name)}<span class="cnt">${S.questions.filter(q => q.fileId === p.f.id).length}문제</span></label>`).join('')}</div>` : '<p class="small muted">문제가 있는 파일이 없어 카테고리와 챕터 구성만 올립니다.</p>'}
+    ${live ? `<label class="row small" style="margin-top:12px;gap:8px;flex-wrap:nowrap;align-items:flex-start;cursor:pointer"><input type="checkbox" id="cpRemove" style="margin-top:3px"><span>반영이 끝나면 이 기기의 원래 카테고리를 지웁니다. 같은 카테고리가 두 개 보이지 않게 되고, 올린 문제의 풀이 기록·오답노트는 공용 카테고리로 옮깁니다. (원본 파일도 이 기기에서 지워집니다)</span></label>` : ''}
+    <div class="feedback bad small" style="margin-top:14px"><b>공개 저장소입니다.</b> 올린 내용은 누구나 볼 수 있고, 나중에 지워도 이전 기록에 남습니다.</div>
+    <label class="row small" style="margin-top:10px;gap:8px;flex-wrap:nowrap;align-items:flex-start;cursor:pointer"><input type="checkbox" id="pubOk" onchange="$('#pubGo').disabled=!this.checked" style="margin-top:3px"><span>이름·연락처 같은 개인정보가 없고, 공개해도 되는 자료임을 확인했습니다.</span></label>
+    <div id="pubMsg" class="small" role="status" style="color:var(--bad);margin-top:8px"></div>
+    <div class="mfoot"><button class="btn" onclick="closeModal()">취소</button><button class="btn pri" id="pubGo" disabled onclick="catPubStart('${cid}')">올리기</button></div></div>`);
+}
+async function catPubStart(cid){
+  const msg = $('#pubMsg'), go1 = $('#pubGo'), c = cat(cid);
+  if(!$('#pubOk').checked || !c) return;
+  const folder = pubClean($('#cpCat').value);
+  if(!folder){ msg.textContent = '카테고리 이름을 입력해 주세요.'; return; }
+  const pick = new Set([...document.querySelectorAll('.cpFile:checked')].map(x => +x.value));
+  const remove = !!$('#cpRemove')?.checked;
+  if(remove && pick.size < catPubPlan(c, folder).length){ msg.textContent = '원래 카테고리를 지우려면 모든 파일을 올려야 합니다. 체크를 모두 켜거나, 지우기 옵션을 꺼 주세요.'; return; }
+  const items = catPubPlan(c, folder).filter((_, i) => pick.has(i)).map(p => ({ ...p, x: buildExcel('file', p.f.id) }));
+  const bad = [];
+  [folder, ...c.chapters.map(ch => ch.name), ...items.map(p => p.path)].forEach(t => { const k = findPersonal(t); if(k) bad.push(`이름(${k})`); });
+  items.forEach(p => p.x.rows.slice(1).forEach(r => { for(const v of r){ const k = findPersonal(v); if(k){ bad.push(`${p.f.name} ${r[1]}번(${k})`); break; } } }));
+  if(bad.length){ msg.textContent = `개인정보로 보이는 내용이 있어 올리지 않았습니다: ${bad.slice(0, 8).join(', ')}${bad.length > 8 ? ` 외 ${bad.length - 8}개` : ''}. 해당 문제를 수정한 뒤 다시 올려 주세요.`; return; }
+  go1.disabled = true; msg.textContent = '저장소 확인 중…';
+  let exist = [];
+  try{ exist = (await ghApi('/contents/' + encodePath(`data/${folder}`) + `?ref=${GH.branch}`)).map(e => e.path.normalize('NFC')); }
+  catch(e){ if(e.status !== 404){ msg.textContent = e.message; go1.disabled = false; return; } }
+  if(!msg.isConnected) return;
+  const over = items.filter(p => exist.includes(p.path));
+  if(over.length && !confirm(`공용에 같은 이름의 파일 ${over.length}개가 이미 있습니다. 새 내용으로 바꿀까요?\n${over.map(p => p.path.split('/').pop()).join('\n')}`)){ msg.textContent = ''; go1.disabled = false; return; }
+  const job = PUB = { path: `data/${folder}/ · 파일 ${items.length}개`, step: 0, error: '', note: '' }; pubPaint(job);
+  try{
+    const expect = [], tree = [{ path: `data/${folder}/category.json`, mode: '100644', type: 'blob', content: JSON.stringify({ chapters: c.chapters.map(ch => ch.name) }, null, 1) + '\n' }];
+    for(const p of items){
+      const bytes = new Uint8Array(XLSX.write(p.x.wb, { type: 'array', bookType: 'xlsx' }));
+      expect.push({ path: p.path, sha: [...new Uint8Array(await crypto.subtle.digest('SHA-1', bytes))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 16) });
+      const blob = await ghApi('/git/blobs', { method: 'POST', body: { content: bytesToB64(bytes), encoding: 'base64' } });
+      tree.push({ path: p.path, mode: '100644', type: 'blob', sha: blob.sha });
+    }
+    const head = (await ghApi(`/git/ref/heads/${GH.branch}`)).object.sha;
+    const base = (await ghApi(`/git/commits/${head}`)).tree.sha;
+    const t = await ghApi('/git/trees', { method: 'POST', body: { base_tree: base, tree } });
+    const who = { name: 'question-bank app', email: GH.owner + '@users.noreply.github.com' };
+    const cm = await ghApi('/git/commits', { method: 'POST', body: { message: `공용 카테고리 올리기: ${folder} (파일 ${items.length}개)`, tree: t.sha, parents: [head], author: who, committer: who } });
+    await ghApi(`/git/refs/heads/${GH.branch}`, { method: 'PATCH', body: { sha: cm.sha, force: false } });
+    const now = Date.now(); c.pub = { folder, at: now }; items.forEach(p => { p.f.pub = { path: p.path, at: now }; }); save();
+    if(V.name === 'cat' && V.id === cid) render();
+    if(remove){
+      job.doneNote = '이 기기의 원래 카테고리는 지웠고, 풀이 기록은 공용 카테고리로 옮겼습니다.';
+      job.after = async () => { pubMoveStats(items); const sc = S.categories.find(k => k.shared && k.name === folder); if(sc) S.history.forEach(h => { if(h.categoryId === cid) h.categoryId = sc.id; }); await deleteCategory(cid, true); };
+    }else job.doneNote = '이 기기의 원래 카테고리는 그대로 남아 있습니다.';
+    job.step = 1; pubPaint(job);
+    await pubWatch(job, expect, cm.sha, folder);
+  }catch(e){ job.error = e.message; pubPaint(job); if(!$('#pubSteps')) toast('공용으로 올리기 실패: ' + e.message); }
+}
+// 올린 문제의 풀이 기록을 공용 문제로 옮김 (공용 문제 ID = 경로|문제|같은 문제 순번)
+function pubMoveStats(items){
+  for(const p of items){
+    const seen = {};
+    for(const q of p.x.qs){
+      const base = p.path + '|' + q.stem; seen[base] = (seen[base] || 0) + 1;
+      const sid = 'sh_' + strHash(base + '|' + seen[base]), from = S.stats[q.id];
+      if(!from || !S.questions.some(x => x.id === sid)) continue;
+      const to = S.stats[sid];
+      S.stats[sid] = to ? { c: to.c + from.c, w: to.w + from.w, last: Math.max(to.last, from.last), wrong: to.wrong || from.wrong, streak: from.last > to.last ? from.streak : to.streak } : { ...from };
+    }
+  }
+  save();
+}
 function pubPaint(job){
   if(PUB !== job) return;
   if(!$('#pubSteps')){ if(job.step || job.error) return; showModal('<div class="mbox" id="pubSteps" role="status"></div>'); }
@@ -1513,7 +1791,7 @@ function pubPaint(job){
   const done = job.step >= 3;
   $('#pubSteps').innerHTML = `<h3>${done ? '공용으로 올렸습니다' : job.error ? '올리기를 끝내지 못했습니다' : '공용으로 올리는 중'}</h3><p class="small muted pre">${esc(job.path)}</p>
     ${steps.map((t, i) => { const st = i < job.step ? 'ok' : i === job.step ? (job.error ? 'bad' : 'pri') : ''; return `<div class="row" style="padding:7px 0"><span class="chip ${st}">${i < job.step ? '완료' : i === job.step ? (job.error ? '실패' : '진행 중') : '대기'}</span><span>${t}</span></div>`; }).join('')}
-    ${job.error ? `<p class="small" style="color:var(--bad)">${esc(job.error)}</p>` : done ? '<p class="small">다른 기기에서는 앱을 다시 열거나 <b>공용 문제 새로고침</b>을 누르면 나타납니다. 이 기기에 있던 원래 파일은 그대로 남아 있습니다.</p>' : `<p class="small muted">${esc(job.note)}${job.note ? '<br>' : ''}${job.step ? '보통 1~2분 걸립니다. 창을 닫아도 계속 진행됩니다.' : ''}</p>`}
+    ${job.error ? `<p class="small" style="color:var(--bad)">${esc(job.error)}</p>` : done ? `<p class="small">다른 기기에서는 앱을 다시 열거나 <b>공용 문제 새로고침</b>을 누르면 나타납니다. ${esc(job.doneNote || '이 기기에 있던 원래 파일은 그대로 남아 있습니다.')}</p>` : `<p class="small muted">${esc(job.note)}${job.note ? '<br>' : ''}${job.step ? '보통 1~2분 걸립니다. 창을 닫아도 계속 진행됩니다.' : ''}</p>`}
     <div class="mfoot">${job.step ? `<a class="btn" style="text-decoration:none;color:inherit" href="https://github.com/${GH.owner}/${GH.repo}/actions" target="_blank" rel="noopener">빌드 기록 보기</a>` : ''}<button class="btn pri" onclick="closeModal()">닫기</button></div>`;
 }
 
@@ -1796,7 +2074,8 @@ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().c
     if(st) S = Object.assign(S, st);
   }catch(e){ alert('브라우저 저장소를 열 수 없습니다. 시크릿 모드가 아닌 일반 창에서 열어 주세요.\n' + e); }
   render();
-  syncShared(false);
+  await syncShared(false);
+  autoKick(true);
 })();
 </script>
 </body>
