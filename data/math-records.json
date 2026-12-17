@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-17T07:05:56.069Z",
+  "updatedAt": "2026-12-17T07:46:45.386Z",
   "records": {
     "op": {
       "normal": {
@@ -21,6 +21,13 @@
         "score": 19,
         "time": null,
         "at": 1797491155608
+      }
+    },
+    "geo": {
+      "normal": {
+        "score": 8,
+        "time": 208596,
+        "at": 1797493604901
       }
     }
   }
