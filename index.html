@@ -1459,7 +1459,7 @@ async function ghConnect(thenFile){
   try{
     // 어떤 파일에도 연결되지 않는 빈 데이터로 쓰기 권한만 확인 (저장소 내용은 바뀌지 않음)
     await ghApi('/git/blobs', { method: 'POST', body: { content: 'ok', encoding: 'utf-8' } }, t);
-    localStorage.setItem(GH_KEY, t); localStorage.removeItem(GH_AUTO); toast('GitHub에 연결했습니다. 자동 공유를 시작합니다.'); autoKick(true);
+    localStorage.setItem(GH_KEY, t); localStorage.removeItem(GH_AUTO); toast('GitHub에 연결했습니다. 자동 공유를 시작합니다.'); autoKick(true); sdSharePush();
     if(!m.isConnected) return;
     if(thenFile) pubOpen(thenFile); else ghSettings();
   }catch(e){ m.textContent = e.message; b.disabled = false; }
@@ -1467,7 +1467,7 @@ async function ghConnect(thenFile){
 function ghSetAuto(on){
   if(on) localStorage.removeItem(GH_AUTO); else localStorage.setItem(GH_AUTO, '0');
   toast(on ? '자동 공유를 켰습니다.' : '자동 공유를 껐습니다. 공용 카테고리는 이 기기에서도 보기만 할 수 있습니다.');
-  if(on) autoKick(true); render();
+  if(on){ autoKick(true); sdSharePush(); } render();
 }
 function ghDisconnect(){ localStorage.removeItem(GH_KEY); closeModal(); toast('이 기기에서 토큰을 지웠습니다.'); }
 
@@ -1882,11 +1882,87 @@ function sdGenerate(level){
 let SG = null; try{ SG = JSON.parse(localStorage.getItem(SD_KEY)); }catch(e){}
 let sdTimer = null, sdLastTick = 0, sdLastSave = 0;
 function sdRec(){ try{ return JSON.parse(localStorage.getItem(SD_REC)) || {}; }catch(e){ return {}; } }
+/* 공용 최고 기록: 저장소 data/sudoku-records.json (난이도별 가장 빠른 기록, 이름 등 개인정보 없음) */
+const SD_SHARED = 'kisa-sudoku-shared', SD_PATH = 'data/sudoku-records.json';
+let sdSharedAt = 0, sdPushing = null;
+function sdShared(){ try{ return JSON.parse(localStorage.getItem(SD_SHARED)) || {}; }catch(e){ return {}; } }
+function sdSharedSet(lv){ try{ localStorage.setItem(SD_SHARED, JSON.stringify(lv)); }catch(e){} }
+function sdCleanLevels(o){
+  const out = {};
+  for(const k of Object.keys(SD_LEVELS)){
+    const r = o?.[k]; if(!r || !(r.best > 0)) continue;
+    out[k] = { best: Math.round(r.best), at: +r.at || 0, mistakes: +r.mistakes || 0, hints: +r.hints || 0 };
+  }
+  return out;
+}
+function sdMergeLevels(a, b){ /* 난이도별로 더 빠른 기록을 남김 */
+  const out = { ...a };
+  for(const [k, r] of Object.entries(b)) if(!out[k] || r.best < out[k].best) out[k] = r;
+  return out;
+}
+function sdLocalBest(){ /* 이 기기의 최고 기록을 공용 형식으로 */
+  const rec = sdRec(), out = {};
+  for(const [k, r] of Object.entries(rec)) if(r?.best) out[k] = { best: r.best, at: r.bestAt || r.last || 0, mistakes: r.bestMis || 0, hints: r.bestHint || 0 };
+  return sdCleanLevels(out);
+}
+async function sdSharedLoad(force){
+  if(!force && Date.now() - sdSharedAt < 60000) return;
+  sdSharedAt = Date.now();
+  try{
+    const r = await fetch(SD_PATH + '?t=' + Date.now(), { cache: 'no-store' });
+    if(r.ok){ const j = await r.json(); sdSharedSet(sdMergeLevels(sdShared(), sdCleanLevels(j.levels))); }
+  }catch(e){}
+  sdRecPaint();
+  sdSharePush();
+}
+function sdNeedsPush(){
+  const sh = sdShared();
+  return Object.entries(sdLocalBest()).some(([k, r]) => !sh[k] || r.best < sh[k].best);
+}
+function sdSharePush(){
+  if(!ghAuto() || sdPushing || !sdNeedsPush()) return sdPushing;
+  sdPushing = (async () => {
+    for(let attempt = 0; attempt < 3; attempt++){
+      try{
+        let cur = {}, sha;
+        try{
+          const f = await ghApi(`/contents/${SD_PATH.split('/').map(encodeURIComponent).join('/')}?ref=${GH.branch}`);
+          sha = f.sha; cur = sdCleanLevels(JSON.parse(atob(f.content.replace(/\s/g, ''))).levels);
+        }catch(e){ if(e.status !== 404) throw e; }
+        const merged = sdMergeLevels(cur, sdLocalBest());
+        if(Object.entries(merged).some(([k, r]) => !cur[k] || r.best < cur[k].best)){
+          const body = JSON.stringify({ version: 1, updatedAt: new Date().toISOString(), levels: merged }, null, 2) + '\n';
+          await ghApi(`/contents/${SD_PATH.split('/').map(encodeURIComponent).join('/')}`, { method: 'PUT', body: {
+            message: '스도쿠 최고 기록 갱신', content: btoa(body), branch: GH.branch, ...(sha ? { sha } : {}),
+            committer: { name: 'question-bank app', email: `${GH.owner}@users.noreply.github.com` } } });
+        }
+        sdSharedSet(sdMergeLevels(sdShared(), merged)); sdRecPaint();
+        return true;
+      }catch(e){
+        if((e.status === 409 || e.status === 422) && attempt < 2){ await new Promise(r => setTimeout(r, 1500)); continue; }
+        console.warn('스도쿠 기록 공유 실패', e); return false;
+      }
+    }
+  })().finally(() => { sdPushing = null; });
+  return sdPushing;
+}
+function sdRecHtml(){
+  const rec = sdRec(), sh = sdShared(), mine = sdLocalBest();
+  const waiting = Object.entries(mine).some(([k, r]) => !sh[k] || r.best < sh[k].best);
+  return `<h3>기록</h3>
+    <table><thead><tr><th>난이도</th><th>공용 최고</th><th>내 최고</th><th>완료</th><th class="hide-m">최근 완료</th></tr></thead><tbody>
+    ${Object.entries(SD_LEVELS).map(([k, L]) => { const r = rec[k], s = sh[k];
+      const faster = mine[k] && (!s || mine[k].best < s.best);
+      return `<tr><td>${L.name}</td><td>${s ? `<b>${sdTime(s.best)}</b>${s.at ? `<div class="small muted">${fmtDate(s.at)}</div>` : ''}` : '-'}</td><td>${r?.best ? sdTime(r.best) + (faster ? ' <span class="chip warn">미반영</span>' : '') : '-'}</td><td>${r?.count || 0}회</td><td class="hide-m">${r?.last ? fmtDate(r.last) : '-'}</td></tr>`; }).join('')}
+    </tbody></table>
+    <p class="small muted" style="margin:10px 0 0">공용 최고 기록은 모든 기기가 함께 보는 기록입니다. 완료 횟수와 내 최고는 이 기기 기록입니다.${waiting ? (ghAuto() ? ' 새 기록을 공용에 올리는 중입니다.' : ' <b>이 기기의 더 빠른 기록은 GitHub 연결(☰ → GitHub 연결 설정)을 한 기기에서만 공용에 올라갑니다.</b>') : ''}</p>`;
+}
+function sdRecPaint(){ const el = $('#sdRecCard'); if(el) el.innerHTML = sdRecHtml(); }
 function sdSave(){ try{ localStorage.setItem(SD_KEY, JSON.stringify(SG)); }catch(e){} sdLastSave = Date.now(); }
 const sdTime = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 function viewSudoku(){
-  const rec = sdRec();
+  setTimeout(() => sdSharedLoad(), 0);
   const lv = Object.entries(SD_LEVELS).map(([k, L]) => `<button class="${SG?.level === k ? 'on' : ''}" onclick="sdNew('${k}')">${L.name}<small>${L.min}~${L.max}개</small></button>`).join('');
   return `<div class="wrap">
     <div class="row between"><h2 style="margin:0">스도쿠</h2><span class="muted small">공부하다 잠깐 머리 식히기</span></div>
@@ -1912,10 +1988,7 @@ function viewSudoku(){
       <table><thead><tr><th>난이도</th><th>시작 숫자</th><th class="hide-m">특징</th></tr></thead><tbody>
       ${Object.entries(SD_LEVELS).map(([k, L]) => `<tr class="click" onclick="sdNew('${k}')"><td><b>${L.name}</b></td><td>${L.min}~${L.max}개</td><td class="hide-m">${L.desc}</td></tr>`).join('')}
       </tbody></table><p class="small muted" style="margin:10px 0 0">퍼즐은 매번 새로 만들어지며, 답이 하나뿐인 퍼즐만 나옵니다.</p></div>`}
-    <div class="card" style="margin-top:16px"><h3>기록</h3>
-      <table><thead><tr><th>난이도</th><th>완료</th><th>최고 기록</th><th class="hide-m">최근 완료</th></tr></thead><tbody>
-      ${Object.entries(SD_LEVELS).map(([k, L]) => { const r = rec[k]; return `<tr><td>${L.name}</td><td>${r?.count || 0}회</td><td>${r?.best ? sdTime(r.best) : '-'}</td><td class="hide-m">${r?.last ? fmtDate(r.last) : '-'}</td></tr>`; }).join('')}
-      </tbody></table></div>
+    <div class="card" style="margin-top:16px" id="sdRecCard">${sdRecHtml()}</div>
   </div>`;
 }
 function sdPaint(){
@@ -2022,12 +2095,15 @@ function sdAfterMove(){
     SG.done = true; SG.sel = null;
     const rec = sdRec(); const r = rec[SG.level] || { count: 0, best: 0 };
     const isBest = !r.best || SG.elapsed < r.best;
-    r.count++; r.last = Date.now(); if(isBest) r.best = SG.elapsed; rec[SG.level] = r;
+    const shBest = sdShared()[SG.level]?.best;
+    const isTop = !shBest || SG.elapsed < shBest;
+    r.count++; r.last = Date.now(); if(isBest){ r.best = SG.elapsed; r.bestAt = r.last; r.bestMis = SG.mistakes; r.bestHint = SG.hints; } rec[SG.level] = r;
     try{ localStorage.setItem(SD_REC, JSON.stringify(rec)); }catch(e){}
+    if(isTop) sdSharePush();
     sdSave(); render();
     showModal(`<div class="mbox" style="text-align:center"><h3>🎉 완성했습니다!</h3>
       <p style="font-size:28px;font-weight:700;margin:6px 0">${sdTime(SG.elapsed)}</p>
-      <p class="muted">${SD_LEVELS[SG.level].name} · 실수 ${SG.mistakes}번 · 힌트 ${SG.hints}번${isBest ? '<br><b style="color:var(--ok)">이 난이도 최고 기록!</b>' : ` · 최고 기록 ${sdTime(r.best)}`}</p>
+      <p class="muted">${SD_LEVELS[SG.level].name} · 실수 ${SG.mistakes}번 · 힌트 ${SG.hints}번${isTop ? (ghAuto() ? '<br><b style="color:var(--ok)">공용 최고 기록 갱신!</b><br><span class="small">1~2분 뒤 모든 기기에 보입니다.</span>' : '<br><b style="color:var(--ok)">공용 최고보다 빠른 기록!</b><br><span class="small">이 기기는 GitHub에 연결되지 않아 이 기록은 이 기기에만 저장됩니다.</span>') : isBest ? `<br><b style="color:var(--ok)">내 최고 기록!</b> · 공용 최고 ${sdTime(shBest)}` : ` · 내 최고 ${sdTime(r.best)} · 공용 최고 ${sdTime(Math.min(shBest, r.best))}`}</p>
       <div class="mfoot" style="justify-content:center"><button class="btn" onclick="closeModal();go({name:'home'})">공부하러 가기</button><button class="btn pri" onclick="closeModal();sdNew('${SG.level}')">한 판 더</button></div></div>`);
     return;
   }
@@ -2076,6 +2152,7 @@ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().c
   render();
   await syncShared(false);
   autoKick(true);
+  sdSharedLoad(true);
 })();
 </script>
 </body>
