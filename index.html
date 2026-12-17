@@ -164,6 +164,38 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;paddi
 .sd-pad.note button{color:#6b7385;font-weight:400}
 .sd-lv{margin-top:6px}
 .sd-lv button small{opacity:.75;font-size:11px;margin-left:4px}
+/* 수학 퍼즐 */
+.mp-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+.mp-mode{border:1px solid var(--line);background:#fff;border-radius:var(--r);padding:16px;text-align:left;cursor:pointer;display:flex;gap:12px;align-items:flex-start;font:inherit;color:inherit}
+.mp-mode:hover{border-color:#b9c6f5;background:#fafbff}
+.mp-mode .ic{font-size:26px;line-height:1.1}
+.mp-mode b{display:block;font-size:16px;margin-bottom:3px}
+.mp-q{max-width:640px;margin:14px auto 0}
+.mp-expr{font-size:clamp(24px,7vw,34px);font-weight:700;text-align:center;margin:10px 0 18px;font-variant-numeric:tabular-nums;word-break:keep-all}
+.mp-expr sup{font-size:.6em}
+.mp-fig{display:flex;justify-content:center;margin:0 0 14px}
+.mp-fig svg{width:100%;max-width:420px;height:auto}
+.mp-seq{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:10px 0 18px}
+.mp-seq span{min-width:50px;padding:10px 8px;border:1px solid var(--line);border-radius:10px;text-align:center;font-size:20px;font-weight:600;background:#fff;font-variant-numeric:tabular-nums}
+.mp-pyr{display:flex;flex-direction:column;align-items:center;gap:6px;margin:10px 0 18px}
+.mp-pyr div{display:flex;gap:6px}
+.mp-pyr span{width:54px;height:42px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;font-size:19px;font-weight:600;background:#fff}
+table.mp-grid{width:auto;margin:10px auto 18px;border-collapse:separate;border-spacing:6px}
+table.mp-grid td{width:58px;height:46px;text-align:center;vertical-align:middle;border:1px solid var(--line);border-radius:8px;font-size:20px;font-weight:600;padding:0}
+.mp-seq span.q,.mp-pyr span.q,table.mp-grid td.q{border-color:var(--pri);color:var(--pri);background:var(--pri-soft)}
+.mp-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.mp-opts .opt{margin:0;justify-content:center;align-items:center;font-size:19px;font-weight:600;padding:14px 10px;position:relative}
+.mp-opts .opt .n{position:absolute;left:12px;font-size:13px}
+.mp-steps{margin:6px 0;padding-left:10px;border-left:3px solid rgba(0,0,0,.08)}
+.mp-bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:2px 0 12px}
+.mp-bar i{display:block;height:100%;background:var(--pri);transition:width .2s linear}
+.mp-ans{font-size:34px;font-weight:700;text-align:center;min-height:50px;color:var(--pri);border-bottom:2px solid var(--line);max-width:240px;margin:0 auto 16px;font-variant-numeric:tabular-nums}
+.mp-ans.ok{color:var(--ok);border-color:var(--ok)}
+.mp-ans.bad{color:var(--bad);border-color:var(--bad)}
+.mp-ans s{color:var(--sub);font-size:.7em}
+.sd-pad.mp-pad{grid-template-columns:repeat(3,1fr)!important;gap:8px!important;max-width:340px;margin:0 auto}
+.sd-pad.mp-pad button{height:58px!important}
+@media(max-width:760px){.mp-modes{grid-template-columns:1fr}.mp-seq span{min-width:42px;font-size:18px;padding:8px 6px}}
 /* ===== 모바일 ===== */
 #mtop,#sideBack{display:none}
 @media(max-width:760px){
@@ -701,18 +733,20 @@ function render(){
   else if(V.name === 'quiz') m.innerHTML = viewQuiz();
   else if(V.name === 'result') m.innerHTML = viewResult();
   else if(V.name === 'sudoku') m.innerHTML = viewSudoku();
+  else if(V.name === 'math') m.innerHTML = viewMath();
   afterRender();
   if(V.name === 'sudoku') sdPaint();
 }
 function renderNav(){
   const active = V.name === 'cat' ? V.id : V.name === 'file' ? fileOf(V.id)?.categoryId : (V.name === 'quiz' || V.name === 'result') ? QZ?.categoryId : null;
-  $('#mtopTitle').textContent = V.name === 'sudoku' ? '스도쿠' : (active && cat(active)?.name) || '기사 시험 문제은행';
+  $('#mtopTitle').textContent = V.name === 'sudoku' ? '스도쿠' : V.name === 'math' ? '수학 퍼즐' : (active && cat(active)?.name) || '기사 시험 문제은행';
   $('#nav').innerHTML = `
     <a class="${V.name === 'home' ? 'on' : ''}" onclick="go({name:'home'})">홈 · 전체 현황</a>
     <div class="sec"><span>시험 카테고리</span><button onclick="addCategory()">+ 추가</button></div>
     ${S.categories.map(c => `<a class="${active === c.id ? 'on' : ''}" onclick="go({name:'cat',id:'${c.id}',tab:'overview'})"><span>${esc(c.name)}${c.shared ? ' <span class="chip pri" style="font-size:10px;padding:0 6px">공용</span>' : ''}</span><span class="cnt">${qsOfCat(c.id).length}</span></a>`).join('') || '<div class="sec" style="padding:6px 18px">카테고리를 추가해 주세요</div>'}
     <div class="sec" style="margin-top:10px"><span>두뇌 휴식</span></div>
     <a class="${V.name === 'sudoku' ? 'on' : ''}" onclick="go({name:'sudoku'})"><span>스도쿠</span><span class="cnt">${SG && !SG.done ? SD_LEVELS[SG.level].name + ' 진행 중' : ''}</span></a>
+    <a class="${V.name === 'math' ? 'on' : ''}" onclick="go({name:'math'})"><span>수학 퍼즐</span><span class="cnt">${MP && !MP.done ? MP_MODES[MP.mode].name : ''}</span></a>
   `;
 }
 function afterRender(){
@@ -2109,6 +2143,592 @@ function sdAfterMove(){
   }
   sdSave(); sdPaint();
 }
+
+/* =========================================================
+   두뇌 휴식 · 수학 퍼즐 (문제는 매번 무작위로 만들어짐)
+   ========================================================= */
+const MP_KEY = 'kisa-math-rec', MP_LV_KEY = 'kisa-math-lv';
+const MP_MODES = {
+  op:     { name: '연산 순서 함정', icon: '➗', desc: '괄호·곱셈·나눗셈 순서를 헷갈리게 만드는 식의 값 구하기' },
+  seq:    { name: '숫자 규칙·수열', icon: '🔢', desc: '수열·피라미드·숫자표 속에 숨은 규칙 찾기' },
+  geo:    { name: '도형·각도', icon: '📐', desc: '평행선·삼각형·넓이를 직관으로 푸는 기하 퍼즐' },
+  mental: { name: '암산 스피드', icon: '⚡', desc: '60초 동안 몇 문제를 맞히는지 도전' }
+};
+const MP_LV = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const MP_N = 10, MP_SEC = 60;
+let MP = null, mpTimer = null, mpLock = false;
+let mpLevel = (() => { try{ return MP_LV[localStorage.getItem(MP_LV_KEY)] ? localStorage.getItem(MP_LV_KEY) : 'normal'; }catch(e){ return 'normal'; } })();
+const rint = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const rpick = a => a[Math.floor(Math.random() * a.length)];
+const rad = d => d * Math.PI / 180;
+
+/* 보기 4개: 정답 + 함정 답 우선, 모자라면 가까운 수로 채움 (중복·음수·정답 제외) */
+function mpOpts(ans, cands){
+  const set = [ans];
+  for(const c of cands){ if(set.length >= 4) break; if(Number.isInteger(c) && c >= 0 && !set.includes(c)) set.push(c); }
+  const step = Math.max(1, Math.round(Math.abs(ans) * 0.08));
+  for(let k = 1; set.length < 4 && k < 200; k++){ const c = ans + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * step; if(c >= 0 && !set.includes(c)) set.push(c); }
+  const opts = shuffle(set);
+  return { opts, ans: opts.indexOf(ans) };
+}
+
+/* ---------- 1. 연산 순서 ---------- */
+const OP_STD = { '^': 4, '×': 3, '÷': 3, '+': 2, '−': 2 };   // 올바른 순서
+const OP_LTR = { '^': 4, '×': 2, '÷': 2, '+': 2, '−': 2 };   // 함정: 앞에서부터 차례로
+const OP_MIS = { '^': 6, '×': 5, '÷': 4, '+': 3, '−': 2 };   // 함정: × 먼저, + 먼저로 잘못 외움
+const OP_T = {
+  easy: ['a + b × c', 'a × b + c', 'a − b × c', 'a + b ÷ c', '( a + b ) × c', 'a × ( b + c )', 'a − b + c', 'a ÷ b × c', 'a × b − c', 'a − ( b − c )', 'a + b × c + d'],
+  normal: ['a + b × c − d', 'a × b − c × d', 'a + b × ( c − d )', '( a + b ) ÷ c × d', 'a − b ÷ c + d', 'a ÷ b × ( c + d )', 'a × ( b + c ) − d', 'a − b + c × d', 'a + b ÷ c × d', 'a ÷ b ÷ c', 'a − b − c + d'],
+  hard: ['a + b ^ 2 × c', '( a + b ) ^ 2 − c', 'a ^ 2 − b × c', 'a − b × ( c + d ) ÷ e', 'a × b ÷ c − d ÷ e', '( a − b ) × ( c + d ) ÷ e', 'a ÷ b ÷ c × d', 'a ^ 2 ÷ b × c', 'a + b × c ^ 2 − d', 'a × ( b − c ) ^ 2 ÷ d', '2 ^ a × b − c', 'a − b ^ 2 ÷ c + d']
+};
+const opApply = (o, a, b) => o === '+' ? a + b : o === '−' ? a - b : o === '×' ? a * b : o === '÷' ? a / b : Math.pow(a, b);
+function opEval(toks, prec, noParen, rtl){
+  const out = [], ops = [];
+  const red = () => { const o = ops.pop(), b = out.pop(), a = out.pop(); out.push(opApply(o, a, b)); };
+  for(const t of toks){
+    if(typeof t === 'number') out.push(t);
+    else if(t === '('){ if(!noParen) ops.push(t); }
+    else if(t === ')'){ if(!noParen){ while(ops[ops.length - 1] !== '(') red(); ops.pop(); } }
+    else{
+      while(ops.length && ops[ops.length - 1] !== '(' && (prec[ops[ops.length - 1]] > prec[t] || (prec[ops[ops.length - 1]] === prec[t] && t !== '^' && !rtl))) red();
+      ops.push(t);
+    }
+  }
+  while(ops.length) red();
+  return out[0];
+}
+function opSteps(toks){ /* 올바른 순서로 한 단계씩 계산 */
+  let t = toks.slice(); const steps = []; let ok = true;
+  for(let guard = 0; t.length > 1 && guard < 40; guard++){
+    let lo = 0, hi = t.length, open = -1;
+    for(let i = 0; i < t.length; i++){ if(t[i] === '(') open = i; else if(t[i] === ')'){ lo = open + 1; hi = i; break; } }
+    let best = -1;
+    for(let i = lo + 1; i < hi; i += 2){ const o = t[i]; if(best < 0 || OP_STD[o] > OP_STD[t[best]] || (o === '^' && t[best] === '^')) best = i; }
+    const v = opApply(t[best], t[best - 1], t[best + 1]);
+    if(!Number.isInteger(v) || v < 0) ok = false;
+    t.splice(best - 1, 3, v);
+    for(let i = 1; i < t.length - 1; i++) if(t[i - 1] === '(' && t[i + 1] === ')' && typeof t[i] === 'number'){ t.splice(i + 1, 1); t.splice(i - 1, 1); i--; }
+    steps.push(t.slice());
+  }
+  return { ok: ok && t.length === 1, value: t[0], steps };
+}
+function opText(t){
+  let s = '';
+  for(let i = 0; i < t.length; i++){
+    const x = t[i];
+    if(x === '^'){ s += `<sup>${t[++i]}</sup>`; continue; }
+    if(x === ')'){ s += ')'; continue; }
+    const piece = typeof x === 'number' ? String(x).replace('-', '−') : x;
+    s += (s && !s.endsWith('(') ? ' ' : '') + piece;
+  }
+  return s;
+}
+function genOp(level){
+  const R = { easy: [2, 9], normal: [2, 12], hard: [2, 15] }[level];
+  for(let tries = 0; tries < 20000; tries++){
+    const tpl = rpick(OP_T[level]).split(' '), toks = [];
+    for(let i = 0; i < tpl.length; i++){
+      const s = tpl[i];
+      if(/^[a-e]$/.test(s)){
+        let v;
+        if(tpl[i - 1] === '^'){ const base = toks[toks.length - 2]; v = typeof base === 'number' && base <= 3 ? rint(2, 5) : typeof base === 'number' && base <= 5 ? rint(2, 3) : 2; }
+        else if(tpl[i + 1] === '^') v = rint(2, 9);
+        else v = rint(R[0], R[1]);
+        toks.push(v);
+      } else toks.push(/^\d+$/.test(s) ? +s : s);
+    }
+    const S = opSteps(toks);
+    if(!S.ok || S.value > 999) continue;
+    const ans = S.value;
+    const ev = (p, np, rtl) => { try{ const v = opEval(toks, p, np, rtl); return Number.isInteger(v) && v >= 0 ? v : null; }catch(e){ return null; } };
+    const ltr = ev(OP_LTR), mis = ev(OP_MIS), nop = toks.includes('(') ? ev(OP_STD, true) : null, rtl = ev(OP_LTR, false, true);
+    const traps = [ltr, mis, nop, rtl].filter(v => v != null && v !== ans);
+    if(!traps.length) continue;
+    const notes = [], seen = new Set([ans]);
+    const note = (v, why) => { if(v != null && !seen.has(v)){ seen.add(v); notes.push(`함정 답 <b>${v}</b> — ${why}`); } };
+    note(ltr, '앞에서부터 차례로만 계산한 값');
+    note(mis, '×를 ÷보다, +를 −보다 먼저 한다고 잘못 외웠을 때의 값 (×·÷끼리, +·−끼리는 순위가 같아 왼쪽부터)');
+    note(nop, '괄호를 무시하고 계산한 값');
+    note(rtl, '뒤에서부터 계산한 값');
+    const lines = [opText(toks), ...S.steps.map(opText)];
+    const exp = `<div>계산 순서: <b>괄호 → 거듭제곱 → ×·÷ → +·−</b>, 순위가 같으면 <b>왼쪽부터</b></div>
+      <div class="mp-steps">${lines.map((l, i) => `<div>${i ? '= ' : ''}${l}</div>`).join('')}</div>${notes.map(n => `<div>${n}</div>`).join('')}`;
+    return { stem: '다음 식의 값은?', body: `<div class="mp-expr">${opText(toks)} = ?</div>`, unit: '', exp, toks, value: ans,
+      ...mpOpts(ans, [...traps, ans + 1, ans - 1, ans + 2, ans + 10]) };
+  }
+  throw new Error('연산 문제를 만들지 못했습니다.');
+}
+
+/* ---------- 2. 숫자 규칙·수열 ---------- */
+const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113];
+const mk7 = f => { const t = []; for(let i = 0; i < 7; i++) t.push(f(i, t)); return t; };
+const sgnTxt = k => k >= 0 ? `${k}을(를) 더한` : `${-k}을(를) 뺀`;
+const SEQ_F = {
+  arith(){ if(Math.random() < .35){ const d = rint(3, 9), a = rint(6 * d + 5, 99); return { t: mk7(i => a - d * i), rule: `앞의 수에서 ${d}씩 빼는 규칙입니다.` }; }
+    const a = rint(1, 20), d = rint(2, 9); return { t: mk7(i => a + d * i), rule: `앞의 수에 ${d}씩 더하는 규칙입니다.` }; },
+  geom(){ const r = rpick([2, 3]), a = r === 2 ? rint(1, 6) : rint(1, 2); return { t: mk7(i => a * r ** i), rule: `앞의 수에 ${r}씩 곱하는 규칙입니다.` }; },
+  square(){ const n = rint(1, 5); return { t: mk7(i => (n + i) ** 2), rule: `${n}², ${n + 1}², ${n + 2}², … 처럼 제곱수가 이어지는 규칙입니다.` }; },
+  alt(){ const a = rint(5, 20), p = rint(4, 9), q = rint(1, p - 1); return { t: mk7((i, t) => i ? t[i - 1] + (i % 2 ? p : -q) : a), rule: `+${p}, −${q}를 번갈아 하는 규칙입니다.` }; },
+  incr(){ const a = rint(1, 10), d = rint(1, 4), k = rint(1, 3); return { t: mk7((i, t) => i ? t[i - 1] + d + k * (i - 1) : a), rule: `더하는 수가 ${d}, ${d + k}, ${d + 2 * k}, … 처럼 ${k}씩 커지는 규칙입니다.` }; },
+  fib(){ const a = rint(1, 4), b = rint(a, 6); return { t: mk7((i, t) => i === 0 ? a : i === 1 ? b : t[i - 1] + t[i - 2]), rule: '앞의 두 수를 더하면 다음 수가 되는 규칙입니다 (피보나치 수열).' }; },
+  lin2(){ const q = rpick([1, -1, 2, 3]), s = q < 0 ? rint(2, 5) : rint(1, 5); return { t: mk7((i, t) => i ? 2 * t[i - 1] + q : s), rule: `앞의 수에 2를 곱하고 ${q > 0 ? q + '을(를) 더하는' : -q + '을(를) 빼는'} 규칙입니다.` }; },
+  sqk(){ const n = rint(1, 4), k = rpick([1, -1, 2, 3]); return { t: mk7(i => (n + i) ** 2 + k), rule: `제곱수(${n}², ${n + 1}², …)에 ${sgnTxt(k)} 규칙입니다.`.replace('을(를) 더한', '을(를) 더한') }; },
+  cube(){ const n = rint(1, 2); return { t: mk7(i => (n + i) ** 3), rule: `${n}³, ${n + 1}³, ${n + 2}³, … 처럼 세제곱수가 이어지는 규칙입니다.` }; },
+  inter(){ const a1 = rint(1, 9), d1 = rint(2, 6), a2 = rint(10, 30); let d2; do{ d2 = rint(2, 9); }while(d2 === d1);
+    return { t: mk7(i => i % 2 ? a2 + d2 * (i - 1) / 2 : a1 + d1 * i / 2), rule: `홀수 번째 수는 ${d1}씩, 짝수 번째 수는 ${d2}씩 커지는 두 수열이 번갈아 나오는 규칙입니다.` }; },
+  tri(){ const n = rint(1, 3); return { t: mk7(i => (n + i) * (n + i + 1) / 2), rule: '더하는 수가 1씩 커지는 규칙입니다 (삼각수).' }; },
+  diffGeom(){ const a = rint(1, 10), d = rint(1, 3); return { t: mk7((i, t) => i ? t[i - 1] + d * 2 ** (i - 1) : a), rule: `더하는 수가 ${d}, ${2 * d}, ${4 * d}, … 처럼 2배씩 커지는 규칙입니다.` }; },
+  lin3(){ const q = rpick([1, -1, 2]), s = rint(1, 3); return { t: mk7((i, t) => i ? 3 * t[i - 1] + q : s), rule: `앞의 수에 3을 곱하고 ${q > 0 ? q + '을(를) 더하는' : -q + '을(를) 빼는'} 규칙입니다.` }; },
+  cubek(){ const n = rint(1, 3), k = rpick([1, -1, 2]); return { t: mk7(i => (n + i) ** 3 + k), rule: `세제곱수(${n}³, ${n + 1}³, …)에 ${sgnTxt(k)} 규칙입니다.` }; },
+  primes(){ const s = rint(0, 6); return { t: mk7(i => PRIMES[s + i]), rule: '소수(1과 자기 자신으로만 나누어지는 수)를 차례로 늘어놓은 규칙입니다.' }; },
+  altOps(){ const a = rint(1, 5), c = rint(1, 6), mulFirst = Math.random() < .5;
+    return { t: mk7((i, t) => !i ? a : ((i % 2 === 1) === mulFirst ? t[i - 1] * 2 : t[i - 1] + c)), rule: mulFirst ? `×2와 +${c}를 번갈아 하는 규칙입니다.` : `+${c}와 ×2를 번갈아 하는 규칙입니다.` }; },
+  trib(){ const a = rint(1, 3), b = rint(1, 3), c = rint(1, 4); return { t: mk7((i, t) => i === 0 ? a : i === 1 ? b : i === 2 ? c : t[i - 1] + t[i - 2] + t[i - 3]), rule: '앞의 세 수를 더하면 다음 수가 되는 규칙입니다.' }; },
+  interAG(){ const a1 = rint(1, 9), d1 = rint(2, 7), a2 = rint(1, 3); return { t: mk7(i => i % 2 ? a2 * 2 ** ((i - 1) / 2) : a1 + d1 * i / 2), rule: `홀수 번째 수는 ${d1}씩 커지고, 짝수 번째 수는 2배씩 커지는 두 수열이 번갈아 나오는 규칙입니다.` }; }
+};
+const SEQ_LV = {
+  easy: ['arith', 'arith', 'geom', 'square', 'alt'],
+  normal: ['incr', 'fib', 'lin2', 'sqk', 'cube', 'inter', 'tri', 'alt', 'geom', 'PYR', 'GRID', 'GRID'],
+  hard: ['diffGeom', 'lin3', 'cubek', 'primes', 'altOps', 'trib', 'interAG', 'incr', 'fib', 'PYR', 'PYR', 'GRID', 'GRID']
+};
+/* 보이는 항에 맞는 모든 규칙이 내놓는 다음 수 — 1개여야 정답이 하나뿐인 문제 */
+function seqPredict(t){
+  const P = new Set(), n = t.length;
+  const diff = a => a.slice(1).map((v, i) => v - a[i]);
+  let row = t.slice(); const tbl = [row];
+  for(let d = 1; d <= 3; d++){
+    row = diff(row); tbl.push(row);
+    if(row.length >= 2 && row.every(v => v === row[0])){ let nx = row[0]; for(let j = d - 1; j >= 0; j--) nx = tbl[j][tbl[j].length - 1] + nx; P.add(nx); break; }
+  }
+  if(t.every(v => v !== 0)){ const r = t[1] / t[0]; if(t.every((v, i) => !i || Math.abs(v / t[i - 1] - r) < 1e-9)) P.add(t[n - 1] * r); }
+  if(t.every((v, i) => i < 2 || v === t[i - 1] + t[i - 2])) P.add(t[n - 1] + t[n - 2]);
+  if(t.every((v, i) => i < 3 || v === t[i - 1] + t[i - 2] + t[i - 3])) P.add(t[n - 1] + t[n - 2] + t[n - 3]);
+  if(t[1] !== t[0]){ const p = (t[2] - t[1]) / (t[1] - t[0]), q = t[1] - p * t[0]; if(Number.isInteger(p) && t.every((v, i) => !i || v === p * t[i - 1] + q)) P.add(p * t[n - 1] + q); }
+  const ops = (a, b) => { const r = [['+', b - a]]; if(a && Number.isInteger(b / a)) r.push(['×', b / a]); return r; };
+  const ap = (o, x) => o[0] === '+' ? x + o[1] : x * o[1];
+  for(const o1 of ops(t[0], t[1])) for(const o2 of ops(t[1], t[2])){
+    let ok = true; for(let i = 1; i < n; i++) if(ap(i % 2 ? o1 : o2, t[i - 1]) !== t[i]){ ok = false; break; }
+    if(ok) P.add(ap(n % 2 ? o1 : o2, t[n - 1]));
+  }
+  const sub = k => t.filter((_, i) => i % 2 === k);
+  const nextOf = s => { const r = new Set(); const d = s[1] - s[0]; if(s.every((v, i) => !i || v - s[i - 1] === d)) r.add(s[s.length - 1] + d);
+    if(s[0] && s.every((v, i) => !i || Math.abs(v - s[i - 1] * (s[1] / s[0])) < 1e-9)) r.add(s[s.length - 1] * s[1] / s[0]); return r; };
+  if(nextOf(sub(1 - n % 2)).size) for(const v of nextOf(sub(n % 2))) P.add(v);
+  const d1 = diff(t);
+  if(d1.every(v => v !== 0)){ const r = d1[1] / d1[0]; if(Number.isInteger(r) && r !== 1 && d1.every((v, i) => !i || v === d1[i - 1] * r)) P.add(t[n - 1] + d1[d1.length - 1] * r); }
+  const pi = PRIMES.indexOf(t[0]); if(pi >= 0 && t.every((v, i) => PRIMES[pi + i] === v)) P.add(PRIMES[pi + n]);
+  return P;
+}
+const PYR_F = { sum: (a, b) => a + b, diff: (a, b) => Math.abs(a - b), prod: (a, b) => a * b };
+const PYR_TXT = { sum: ['더한', '+'], diff: ['차(큰 수 − 작은 수)인', '−'], prod: ['곱한', '×'] };
+function genPyr(level){
+  for(let tries = 0; tries < 5000; tries++){
+    const rule = level === 'hard' ? rpick(['sum', 'diff', 'prod']) : 'sum';
+    const rows = [Array.from({ length: 4 }, () => rule === 'prod' ? rint(1, 3) : rint(1, 9))];
+    while(rows[0].length > 1){ const r = rows[0]; rows.unshift(r.slice(1).map((v, i) => PYR_F[rule](r[i], v))); }
+    if(rule === 'diff' && rows.flat().includes(0)) continue;
+    if(rule === 'prod' && rows[3].filter(v => v === 1).length > 1) continue;
+    const hr = rint(0, 2), hc = rint(0, rows[hr].length - 1);
+    const known = (r, c) => !(r === hr && c === hc);
+    const preds = new Set();
+    for(const g of Object.values(PYR_F)){
+      let ok = true;
+      for(let r = 0; r < 3 && ok; r++) for(let c = 0; c < rows[r].length; c++){
+        if(!known(r, c)) continue;
+        if(g(rows[r + 1][c], rows[r + 1][c + 1]) !== rows[r][c]){ ok = false; break; }
+      }
+      if(ok) preds.add(g(rows[hr + 1][hc], rows[hr + 1][hc + 1]));
+    }
+    const ans = rows[hr][hc];
+    if(preds.size !== 1 || !preds.has(ans)) continue;
+    const x = rows[hr + 1][hc], y = rows[hr + 1][hc + 1], [w, sym] = PYR_TXT[rule];
+    const body = `<div class="mp-pyr">${rows.map((r, ri_) => `<div>${r.map((v, c) => ri_ === hr && c === hc ? '<span class="q">?</span>' : `<span>${v}</span>`).join('')}</div>`).join('')}</div>`;
+    const exp = `바로 아래 두 수를 ${w} 값이 위 칸에 들어가는 규칙입니다. ? = ${rule === 'diff' ? `${Math.max(x, y)} − ${Math.min(x, y)}` : `${x} ${sym} ${y}`} = <b>${ans}</b>`;
+    return { stem: '피라미드의 규칙을 찾아 ?에 들어갈 수를 구하세요.', body, unit: '', exp, pyr: rows, hole: [hr, hc], value: ans,
+      ...mpOpts(ans, [x + y, Math.abs(x - y), x * y, ans + 1, ans - 1, ans + 2]) };
+  }
+  throw new Error('피라미드 문제를 만들지 못했습니다.');
+}
+const GRID_F = {
+  'a + b': (a, b) => a + b, 'a × b': (a, b) => a * b, 'a − b': (a, b) => a - b, 'a × b + 1': (a, b) => a * b + 1, 'a × b − 1': (a, b) => a * b - 1,
+  '(a + b) × 2': (a, b) => (a + b) * 2, 'a + b + 1': (a, b) => a + b + 1, 'a × 2 + b': (a, b) => a * 2 + b, 'a + b × 2': (a, b) => a + b * 2,
+  'a × b − a': (a, b) => a * b - a, 'a × b + a': (a, b) => a * b + a, 'a² + b': (a, b) => a * a + b, 'a² − b': (a, b) => a * a - b,
+  'a × b + a + b': (a, b) => a * b + a + b, 'a × b − a − b': (a, b) => a * b - a - b, '(a − b) × 2': (a, b) => (a - b) * 2, 'a + b²': (a, b) => a + b * b, 'a² + b²': (a, b) => a * a + b * b
+};
+const GRID_LV = { normal: ['a × b + 1', 'a × b − 1', '(a + b) × 2', 'a × 2 + b', 'a + b × 2', 'a × b − a', 'a × b + a'], hard: ['a² + b', 'a² − b', 'a × b + a + b', 'a × b − a − b', 'a + b²', 'a² + b²', '(a − b) × 2'] };
+function genGrid(level){
+  for(let tries = 0; tries < 5000; tries++){
+    const name = rpick(GRID_LV[level === 'hard' ? 'hard' : 'normal']), f = GRID_F[name];
+    const rows = []; while(rows.length < 3){ const a = rint(2, 9), b = rint(1, 9); if(rows.some(r => r[0] === a)) continue; rows.push([a, b, f(a, b)]); }
+    if(rows.some(r => r[2] < 0 || r[2] > 200)) continue;
+    const preds = new Set();
+    for(const g of Object.values(GRID_F)) if(rows.slice(0, 2).every(r => g(r[0], r[1]) === r[2])) preds.add(g(rows[2][0], rows[2][1]));
+    const ans = rows[2][2];
+    if(preds.size !== 1 || !preds.has(ans)) continue;
+    const sub = (r, v) => name.replace(/a/g, r[0]).replace(/b/g, r[1]) + ` = ${v}`;
+    const body = `<table class="mp-grid"><tbody>${rows.map((r, i) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td class="${i === 2 ? 'q' : ''}">${i === 2 ? '?' : r[2]}</td></tr>`).join('')}</tbody></table>`;
+    const exp = `각 줄의 세 번째 수 = <b>${name.replace(/a/g, '(첫째 수)').replace(/b/g, '(둘째 수)')}</b>입니다.<div class="mp-steps"><div>첫째 줄: ${sub(rows[0], rows[0][2])}</div><div>둘째 줄: ${sub(rows[1], rows[1][2])}</div><div>셋째 줄: ${sub(rows[2], `<b>${ans}</b>`)}</div></div>`;
+    const [a, b] = rows[2];
+    return { stem: '숫자표의 규칙을 찾아 ?에 들어갈 수를 구하세요.', body, unit: '', exp, grid: rows, gridRule: name, value: ans,
+      ...mpOpts(ans, [a + b, a * b, ans + 1, ans - 1, ans + a, ans + 2]) };
+  }
+  throw new Error('숫자표 문제를 만들지 못했습니다.');
+}
+function genSeq(level){
+  const fam = rpick(SEQ_LV[level]);
+  if(fam === 'PYR') return genPyr(level);
+  if(fam === 'GRID') return genGrid(level);
+  for(let tries = 0; tries < 5000; tries++){
+    const { t, rule } = SEQ_F[fam]();
+    if(t.some(v => !Number.isInteger(v) || v < 0 || v > 9999)) continue;
+    const shown = t.slice(0, 6), ans = t[6];
+    const P = seqPredict(shown);
+    if(P.size !== 1 || !P.has(ans)) continue;
+    const last = shown[5], dlt = shown[5] - shown[4];
+    return { stem: '규칙을 찾아 ?에 들어갈 수를 구하세요.', body: `<div class="mp-seq">${shown.map(v => `<span>${v}</span>`).join('')}<span class="q">?</span></div>`,
+      unit: '', exp: `${rule} 그래서 ? = <b>${ans}</b>`, terms: shown, value: ans,
+      ...mpOpts(ans, [last + dlt, ans + dlt, ans - 1, ans + 1, last * 2, ans + 2]) };
+  }
+  throw new Error('수열 문제를 만들지 못했습니다.');
+}
+
+/* ---------- 3. 도형·각도 (그림은 실제 각도·길이 비율로 그림) ---------- */
+function geoAngleAt(P, v, a, b){
+  const V = P[v], A = P[a], B = P[b];
+  let d = Math.abs(Math.atan2(A[1] - V[1], A[0] - V[0]) - Math.atan2(B[1] - V[1], B[0] - V[0])) * 180 / Math.PI;
+  return d > 180 ? 360 - d : d;
+}
+function geoSvg(G){
+  const W = 340, H = 230, pad = 36, ks = Object.keys(G.P);
+  const xs = ks.map(k => G.P[k][0]), ys = ks.map(k => G.P[k][1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const s = Math.min((W - 2 * pad) / Math.max(x1 - x0, 1e-6), (H - 2 * pad) / Math.max(y1 - y0, 1e-6));
+  const ox = (W - (x1 - x0) * s) / 2, oy = (H - (y1 - y0) * s) / 2;
+  const Q = {}; for(const k of ks) Q[k] = [ox + (G.P[k][0] - x0) * s, oy + (G.P[k][1] - y0) * s];
+  const f = n => n.toFixed(1), pt = p => `${f(p[0])},${f(p[1])}`;
+  const unit = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; };
+  const cks = G.C || ks, cen = [cks.reduce((t, k) => t + Q[k][0], 0) / cks.length, cks.reduce((t, k) => t + Q[k][1], 0) / cks.length];
+  const INK = '#2b3245', GIV = '#2f5bea', UNK = '#d64545';
+  const text = (p, t, col, bold, anchor) => `<text x="${f(p[0])}" y="${f(p[1])}" fill="${col}" font-size="15" ${bold ? 'font-weight="700"' : ''} text-anchor="${anchor || 'middle'}" dominant-baseline="central">${t}</text>`;
+  let h = '';
+  for(const p of G.fill || []) h += `<polygon points="${p.map(k => pt(Q[k])).join(' ')}" fill="#dbe3fb"/>`;
+  for(const [a, b] of G.seg) h += `<line x1="${f(Q[a][0])}" y1="${f(Q[a][1])}" x2="${f(Q[b][0])}" y2="${f(Q[b][1])}" stroke="${INK}" stroke-width="2" stroke-linecap="round"/>`;
+  for(const [a, b] of G.par || []){ /* 평행 표시 > */
+    const A = Q[a], B = Q[b], u = unit(A, B), at = G.parAt || .9, m = [A[0] + (B[0] - A[0]) * at, A[1] + (B[1] - A[1]) * at], n = [-u[1], u[0]];
+    h += `<polyline points="${pt([m[0] - 7 * u[0] + 5 * n[0], m[1] - 7 * u[1] + 5 * n[1]])} ${pt(m)} ${pt([m[0] - 7 * u[0] - 5 * n[0], m[1] - 7 * u[1] - 5 * n[1]])}" fill="none" stroke="${INK}" stroke-width="2"/>`;
+  }
+  for(const [a, b] of G.tick || []){ /* 같은 길이 표시 */
+    const A = Q[a], B = Q[b], u = unit(A, B), m = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
+    h += `<line x1="${f(m[0] - 6 * u[1])}" y1="${f(m[1] + 6 * u[0])}" x2="${f(m[0] + 6 * u[1])}" y2="${f(m[1] - 6 * u[0])}" stroke="${INK}" stroke-width="2"/>`;
+  }
+  for(const [v, a, b] of G.right || []){
+    const V = Q[v], u1 = unit(V, Q[a]), u2 = unit(V, Q[b]), k = 12;
+    h += `<polyline points="${pt([V[0] + k * u1[0], V[1] + k * u1[1]])} ${pt([V[0] + k * (u1[0] + u2[0]), V[1] + k * (u1[1] + u2[1])])} ${pt([V[0] + k * u2[0], V[1] + k * u2[1]])}" fill="none" stroke="${INK}" stroke-width="1.5"/>`;
+  }
+  for(const A of G.arcs || []){
+    const V = Q[A.v], u1 = unit(V, Q[A.a]), u2 = unit(V, Q[A.b]);
+    const a1 = Math.atan2(u1[1], u1[0]); let dl = Math.atan2(u2[1], u2[0]) - a1;
+    while(dl <= -Math.PI) dl += 2 * Math.PI; while(dl > Math.PI) dl -= 2 * Math.PI;
+    const r = Math.abs(dl) < .75 ? 30 : 21, lr = r + (Math.abs(dl) < .75 ? 16 : 14), mid = a1 + dl / 2, col = A.x ? UNK : GIV;
+    h += `<path d="M ${pt([V[0] + r * u1[0], V[1] + r * u1[1]])} A ${r} ${r} 0 0 ${dl > 0 ? 1 : 0} ${pt([V[0] + r * u2[0], V[1] + r * u2[1]])}" fill="none" stroke="${col}" stroke-width="1.8"/>`;
+    h += text([V[0] + lr * Math.cos(mid), V[1] + lr * Math.sin(mid)], A.t, col, A.x);
+  }
+  for(const L of G.len || []){
+    const A = Q[L.a], B = Q[L.b], u = unit(A, B), m = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
+    let n = [-u[1], u[0]]; if((m[0] - cen[0]) * n[0] + (m[1] - cen[1]) * n[1] < 0) n = [-n[0], -n[1]];
+    const anc = n[0] > .35 ? 'start' : n[0] < -.35 ? 'end' : 'middle', off = anc === 'middle' ? 14 : 7;
+    h += text([m[0] + off * n[0], m[1] + off * n[1]], L.t, L.x ? UNK : GIV, L.x, anc);
+  }
+  for(const k of G.lab || []){
+    const p = Q[k], u = unit(cen, p);
+    h += text([p[0] + 14 * u[0], p[1] + 14 * u[1]], k, '#6b7385');
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="문제 그림">${h}</svg>`;
+}
+function triPts(b, c){ /* 밑변 BC, ∠B=b, ∠C=c */
+  const L = 200, k = L * Math.sin(rad(c)) / Math.sin(rad(b + c));
+  return { B: [0, 0], C: [L, 0], A: [k * Math.cos(rad(b)), -k * Math.sin(rad(b))] };
+}
+const GEO = {
+  line(){
+    const a = rpick([rint(25, 80), rint(100, 155)]);
+    const P = { O: [0, 0], L: [-110, 0], R: [110, 0], A: [100 * Math.cos(rad(a)), -100 * Math.sin(rad(a))] };
+    return { G: { P, seg: [['L', 'R'], ['O', 'A']], arcs: [{ v: 'O', a: 'R', b: 'A', t: a + '°', val: a }, { v: 'O', a: 'A', b: 'L', t: 'x', val: 180 - a, x: 1 }] },
+      stem: '일직선 위에 생긴 두 각입니다. x는 몇 도일까요?', ans: 180 - a, cands: [a, 360 - a, 180 - a + 10, 90 - a, 180 - a - 10],
+      exp: `일직선이 이루는 각은 180°입니다. x = 180° − ${a}° = <b>${180 - a}°</b>` };
+  },
+  tri(){
+    for(;;){
+      const b = rint(30, 95), c = rint(30, 95), a = 180 - b - c; if(a < 25) continue;
+      const P = triPts(b, c), ang = { A: a, B: b, C: c }, unk = rpick(['A', 'B', 'C']), nb = { A: ['B', 'C'], B: ['C', 'A'], C: ['A', 'B'] };
+      const g = ['A', 'B', 'C'].filter(v => v !== unk).map(v => ang[v]);
+      return { G: { P, seg: [['A', 'B'], ['B', 'C'], ['C', 'A']], arcs: ['A', 'B', 'C'].map(v => ({ v, a: nb[v][0], b: nb[v][1], t: v === unk ? 'x' : ang[v] + '°', val: ang[v], x: v === unk })) },
+        stem: '삼각형에서 x는 몇 도일까요?', ans: ang[unk], cands: [g[0] + g[1], 360 - g[0] - g[1], 180 - g[0], 180 - g[1], ang[unk] + 10],
+        exp: `삼각형 세 각의 합은 180°입니다. x = 180° − ${g[0]}° − ${g[1]}° = <b>${ang[unk]}°</b>` };
+    }
+  },
+  quad(){
+    for(;;){
+      const th = [rint(200, 245), rint(295, 340), rint(15, 60), rint(110, 160)].map(rad), ks = ['A', 'B', 'C', 'D'], P = {};
+      ks.forEach((k, i) => { const r = rint(80, 115); P[k] = [r * Math.cos(th[i]), r * Math.sin(th[i])]; });
+      const ang = ks.map((k, i) => geoAngleAt(P, k, ks[(i + 3) % 4], ks[(i + 1) % 4]));
+      let sg = 0, ok = true;
+      for(let i = 0; i < 4; i++){ const p = P[ks[i]], q = P[ks[(i + 1) % 4]], r = P[ks[(i + 2) % 4]]; const cr = Math.sign((q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0])); if(!sg) sg = cr; else if(cr !== sg) ok = false; }
+      if(!ok || ang.some(v => v < 50 || v > 150)) continue;
+      const unk = rint(0, 3), g = ang.map(Math.round), sumG = g.reduce((t, v, i) => i === unk ? t : t + v, 0), x = 360 - sumG;
+      if(Math.abs(x - ang[unk]) > 2) continue;
+      const gv = g.filter((_, i) => i !== unk);
+      return { G: { P, seg: ks.map((k, i) => [k, ks[(i + 1) % 4]]), arcs: ks.map((k, i) => ({ v: k, a: ks[(i + 3) % 4], b: ks[(i + 1) % 4], t: i === unk ? 'x' : g[i] + '°', val: i === unk ? x : g[i], x: i === unk })) },
+        stem: '사각형에서 x는 몇 도일까요?', ans: x, cands: [x + 10, x - 10, 540 - sumG, 180 - x, x + 20],
+        exp: `사각형 네 각의 합은 360°입니다. x = 360° − (${gv.join('° + ')}°) = <b>${x}°</b>` };
+    }
+  },
+  rect(){
+    let w, h; do{ w = rint(6, 14); h = rint(4, 10); }while((w * h) % 2 || h >= w);
+    const px = rint(Math.ceil(w * .2), Math.floor(w * .8));
+    const P = { A: [0, 0], B: [w, 0], C: [w, h], D: [0, h], E: [px, 0] }, ans = w * h / 2;
+    return { G: { P, fill: [['E', 'C', 'D']], seg: [['A', 'B'], ['B', 'C'], ['C', 'D'], ['D', 'A'], ['E', 'C'], ['E', 'D']], len: [{ a: 'D', b: 'C', t: w + 'cm', val: w }, { a: 'A', b: 'D', t: h + 'cm', val: h }] },
+      stem: '직사각형 안에 색칠한 삼각형의 넓이는?', unit: 'cm²', ans, cands: [w * h, w * h / 4, w + h, (w + h) * 2, ans + w],
+      exp: `삼각형의 밑변은 직사각형의 가로(${w}cm), 높이는 세로(${h}cm)와 같습니다. 꼭짓점이 윗변 어디에 있어도 넓이는 같습니다. ${w} × ${h} ÷ 2 = <b>${ans}cm²</b>` };
+  },
+  ext(){
+    for(;;){
+      const b = rint(35, 80), c = rint(40, 95), a = 180 - b - c; if(a < 30) continue;
+      const P = triPts(b, c); P.D = [P.C[0] + 90, 0];
+      return { G: { P, C: ['A', 'B', 'C'], seg: [['A', 'B'], ['B', 'D'], ['C', 'A']], arcs: [{ v: 'A', a: 'B', b: 'C', t: a + '°', val: a }, { v: 'B', a: 'C', b: 'A', t: b + '°', val: b }, { v: 'C', a: 'D', b: 'A', t: 'x', val: a + b, x: 1 }] },
+        stem: '삼각형의 한 변을 늘였을 때 생긴 각 x는 몇 도일까요?', ans: a + b, cands: [c, 180 - a, 180 - b, a + b + 10, Math.abs(a - b)],
+        exp: `삼각형의 외각은 이웃하지 않은 두 내각의 합과 같습니다. x = ${a}° + ${b}° = <b>${a + b}°</b> (안쪽 각이 180° − ${a}° − ${b}° = ${c}°이니 x = 180° − ${c}°로 구해도 같습니다)` };
+    }
+  },
+  par(){
+    const phi = rpick([rint(35, 75), rint(105, 145)]), c = Math.cos(rad(phi)), s = Math.sin(rad(phi)), H = 130, cot = c / s, u = [c, -s];
+    const T = [120 + H / 2 * cot, 0], B = [120 - H / 2 * cot, H];
+    const P = { L1: [-20, 0], R1: [260, 0], L2: [-20, H], R2: [260, H], TU: [T[0] + 55 * u[0], T[1] + 55 * u[1]], BD: [B[0] - 55 * u[0], B[1] - 55 * u[1]], T, B };
+    for(const [k, X] of [['T', T], ['B', B]]){ const r = 40; P[k + 'r'] = [X[0] + r, X[1]]; P[k + 'l'] = [X[0] - r, X[1]]; P[k + 'u'] = [X[0] + r * u[0], X[1] + r * u[1]]; P[k + 'd'] = [X[0] - r * u[0], X[1] - r * u[1]]; }
+    const pos = { UR: ['r', 'u', phi], UL: ['u', 'l', 180 - phi], DL: ['l', 'd', phi], DR: ['d', 'r', 180 - phi] };
+    const rel = rpick(['동위각', '엇각', '동측내각']);
+    let gp, xp;
+    if(rel === '동위각'){ const p = rpick(Object.keys(pos)); gp = ['T', p]; xp = ['B', p]; }
+    else if(rel === '엇각') [gp, xp] = rpick([[['T', 'DL'], ['B', 'UR']], [['T', 'DR'], ['B', 'UL']]]);
+    else [gp, xp] = rpick([[['T', 'DL'], ['B', 'UL']], [['T', 'DR'], ['B', 'UR']]]);
+    if(Math.random() < .5) [gp, xp] = [xp, gp];
+    const g = pos[gp[1]][2], x = pos[xp[1]][2];
+    const arc = (q, isX) => ({ v: q[0], a: q[0] + pos[q[1]][0], b: q[0] + pos[q[1]][1], t: isX ? 'x' : g + '°', val: isX ? x : g, x: isX });
+    return { G: { P, seg: [['L1', 'R1'], ['L2', 'R2'], ['TU', 'BD']], par: [['L1', 'R1'], ['L2', 'R2']], arcs: [arc(gp), arc(xp, true)] },
+      stem: '두 직선이 평행할 때, x는 몇 도일까요?', ans: x, cands: [180 - x, x === g ? 180 - g : g, x + 10, 90, x - 10],
+      exp: rel === '동측내각' ? `두 각은 평행선 사이 같은 쪽에 있는 <b>동측내각</b>이라 합이 180°입니다. x = 180° − ${g}° = <b>${x}°</b>`
+        : `두 각은 평행선의 <b>${rel}</b>이라 크기가 같습니다. x = <b>${x}°</b>` };
+  },
+  iso(){
+    for(;;){
+      const apexGiven = Math.random() < .5; let a, b;
+      if(apexGiven){ a = 2 * rint(10, 70); b = (180 - a) / 2; } else { b = rint(25, 75); a = 180 - 2 * b; }
+      if(a === 60 || b > 75) continue;
+      const P = { B: [0, 0], C: [200, 0], A: [100, -100 * Math.tan(rad(b))] };
+      const arcs = apexGiven ? [{ v: 'A', a: 'B', b: 'C', t: a + '°', val: a }, { v: 'B', a: 'C', b: 'A', t: 'x', val: b, x: 1 }]
+        : [{ v: 'B', a: 'C', b: 'A', t: b + '°', val: b }, { v: 'A', a: 'B', b: 'C', t: 'x', val: a, x: 1 }];
+      const ans = apexGiven ? b : a;
+      return { G: { P, seg: [['A', 'B'], ['B', 'C'], ['C', 'A']], tick: [['A', 'B'], ['A', 'C']], arcs },
+        stem: '두 변의 길이가 같은 이등변삼각형입니다. x는 몇 도일까요?', ans,
+        cands: apexGiven ? [180 - a, a, ans + 10, ans - 10] : [180 - b, 2 * b, 90 - b, ans + 10],
+        exp: apexGiven ? `이등변삼각형은 두 밑각의 크기가 같습니다. x = (180° − ${a}°) ÷ 2 = <b>${b}°</b>` : `이등변삼각형은 두 밑각이 모두 ${b}°입니다. x = 180° − ${b}° × 2 = <b>${a}°</b>` };
+    }
+  },
+  pyth(){
+    let [p, q, r] = rpick([[3, 4, 5], [6, 8, 10], [5, 12, 13], [8, 15, 17], [9, 12, 15], [12, 16, 20], [7, 24, 25], [20, 21, 29], [15, 20, 25], [10, 24, 26]]);
+    if(Math.random() < .5) [p, q] = [q, p];
+    const P = { C: [0, 0], B: [p, 0], A: [0, -q] }, hyp = Math.random() < .6;
+    const len = hyp ? [{ a: 'C', b: 'B', t: p + 'cm', val: p }, { a: 'C', b: 'A', t: q + 'cm', val: q }, { a: 'A', b: 'B', t: 'x', val: r, x: 1 }]
+      : [{ a: 'C', b: 'B', t: p + 'cm', val: p }, { a: 'A', b: 'B', t: r + 'cm', val: r }, { a: 'C', b: 'A', t: 'x', val: q, x: 1 }];
+    return { G: { P, seg: [['A', 'B'], ['B', 'C'], ['C', 'A']], right: [['C', 'B', 'A']], len }, stem: '직각삼각형에서 x는 몇 cm일까요?', unit: 'cm',
+      ans: hyp ? r : q, cands: hyp ? [p + q, r + 1, r - 1, r + 2] : [r - p, r + p, q + 1, q - 1],
+      exp: hyp ? `직각삼각형은 (빗변)² = (다른 두 변의 제곱의 합)입니다. x² = ${p}² + ${q}² = ${p * p} + ${q * q} = ${r * r}, x = <b>${r}cm</b>`
+        : `(빗변)² = (다른 두 변의 제곱의 합)이므로 x² = ${r}² − ${p}² = ${r * r} − ${p * p} = ${q * q}, x = <b>${q}cm</b>` };
+  },
+  poly(){
+    const n = rpick([5, 6, 8, 9, 10, 12]), nm = { 5: '오', 6: '육', 8: '팔', 9: '구', 10: '십', 12: '십이' }[n], P = {}, ans = 180 * (n - 2) / n;
+    for(let i = 0; i < n; i++){ const t = rad(-90 + 360 * i / n); P['V' + i] = [100 * Math.cos(t), 100 * Math.sin(t)]; }
+    const k = Math.floor(n / 2);
+    return { G: { P, seg: Array.from({ length: n }, (_, i) => ['V' + i, 'V' + (i + 1) % n]), arcs: [{ v: 'V' + k, a: 'V' + (k - 1), b: 'V' + (k + 1), t: 'x', val: ans, x: 1 }] },
+      stem: `정${nm}각형의 한 내각 x는 몇 도일까요?`, ans, cands: [360 / n, 180 * (n - 2), ans + 10, ans - 12, 720 / n],
+      exp: `${n}각형 내각의 합은 180° × (${n} − 2) = ${180 * (n - 2)}°입니다. 정다각형은 모든 내각이 같으므로 x = ${180 * (n - 2)}° ÷ ${n} = <b>${ans}°</b>` };
+  },
+  sim(){
+    for(;;){
+      const a = rint(2, 6), b = rint(1, 6), c = rint(2, 12), x = c * (a + b) / a;
+      if(!Number.isInteger(x) || x > 40 || a / c < .4 || a / c > 1.5) continue;
+      const th = rad(rint(55, 75)), A = [(a + b) * Math.cos(th), -(a + b) * Math.sin(th)], B = [0, 0], C = [x, 0], k = a / (a + b);
+      const P = { A, B, C, D: [A[0] + k * (B[0] - A[0]), A[1] + k * (B[1] - A[1])], E: [A[0] + k * (C[0] - A[0]), A[1] + k * (C[1] - A[1])] };
+      return { G: { P, C: ['A', 'B', 'C'], seg: [['A', 'B'], ['B', 'C'], ['C', 'A'], ['D', 'E']], par: [['D', 'E'], ['B', 'C']], parAt: .28, lab: ['A', 'B', 'C', 'D', 'E'],
+          len: [{ a: 'A', b: 'D', t: a + 'cm', val: a }, { a: 'D', b: 'B', t: b + 'cm', val: b }, { a: 'D', b: 'E', t: c + 'cm', val: c }, { a: 'B', b: 'C', t: 'x', val: x, x: 1 }] },
+        stem: 'DE와 BC가 평행할 때, x는 몇 cm일까요?', unit: 'cm', ans: x, cands: [c + b, c * b / a, c * (a + b) / b, x + 1, x - 1, a + b + c],
+        exp: `DE ∥ BC이므로 △ADE와 △ABC는 닮음입니다. AD : AB = DE : BC → ${a} : ${a + b} = ${c} : x → x = ${c} × ${a + b} ÷ ${a} = <b>${x}cm</b>` };
+    }
+  },
+  zig(){
+    const a = rint(25, 65), b = rint(25, 65), bot = 160, Pp = [200, rint(60, 100)];
+    const A = [Pp[0] - Pp[1] / Math.tan(rad(a)), 0], B = [Pp[0] - (bot - Pp[1]) / Math.tan(rad(b)), bot], lx = Math.min(A[0], B[0]) - 60;
+    const P = { L1: [lx, 0], R1: [Pp[0] + 70, 0], L2: [lx, bot], R2: [Pp[0] + 70, bot], A, B, P: Pp, Ar: [A[0] + 40, 0], Br: [B[0] + 40, bot] };
+    return { G: { P, seg: [['L1', 'R1'], ['L2', 'R2'], ['A', 'P'], ['B', 'P']], par: [['L1', 'R1'], ['L2', 'R2']],
+        arcs: [{ v: 'A', a: 'Ar', b: 'P', t: a + '°', val: a }, { v: 'B', a: 'Br', b: 'P', t: b + '°', val: b }, { v: 'P', a: 'A', b: 'B', t: 'x', val: a + b, x: 1 }] },
+      stem: '두 직선이 평행할 때, 꺾인 곳의 각 x는 몇 도일까요?', ans: a + b, cands: [180 - a - b, Math.abs(a - b), a + b + 10, 90, a + b - 10],
+      exp: `꺾인 점을 지나고 두 직선에 평행한 보조선을 하나 그으면, x가 엇각 두 개(${a}°, ${b}°)로 나뉩니다. x = ${a}° + ${b}° = <b>${a + b}°</b>` };
+  }
+};
+const GEO_LV = { easy: ['line', 'tri', 'quad', 'rect'], normal: ['tri', 'ext', 'par', 'iso', 'pyth', 'rect'], hard: ['par', 'poly', 'sim', 'zig', 'ext', 'pyth'] };
+function genGeo(level){
+  const kind = rpick(GEO_LV[level]), g = GEO[kind]();
+  const unit = g.unit || '°';
+  return { stem: g.stem, body: `<div class="mp-fig">${geoSvg(g.G)}</div>`, unit, exp: g.exp, G: g.G, kind, value: g.ans, ...mpOpts(g.ans, g.cands) };
+}
+
+/* ---------- 4. 암산 ---------- */
+function genMental(level){
+  const t = level === 'easy' ? rpick(['+', '+', '−', '×']) : rpick(['+', '−', '×', '÷']);
+  let a, b, ans;
+  if(level === 'easy'){
+    if(t === '+'){ a = rint(2, 30); b = rint(2, 30); } else if(t === '−'){ a = rint(5, 40); b = rint(1, a); } else { a = rint(2, 9); b = rint(2, 9); }
+  } else if(level === 'normal'){
+    if(t === '+'){ a = rint(12, 99); b = rint(12, 99); } else if(t === '−'){ a = rint(20, 99); b = rint(5, a); } else if(t === '×'){ a = rint(11, 19); b = rint(2, 9); } else { b = rint(2, 9); ans = rint(2, 12); a = b * ans; }
+  } else {
+    if(t === '+'){ a = rint(102, 999); b = rint(25, 999); } else if(t === '−'){ a = rint(100, 999); b = rint(15, a); }
+    else if(t === '×'){ if(Math.random() < .5){ a = rint(11, 25); b = rint(11, 19); } else { a = rint(21, 99); b = rint(3, 9); } }
+    else { b = rint(3, 19); ans = rint(3, 19); a = b * ans; }
+  }
+  if(ans == null) ans = t === '+' ? a + b : t === '−' ? a - b : a * b;
+  return { text: `${a} ${t} ${b}`, ans };
+}
+
+/* ---------- 화면 ---------- */
+function mpGen(mode, level){ return mode === 'op' ? genOp(level) : mode === 'seq' ? genSeq(level) : genGeo(level); }
+function mpRec(){ try{ return JSON.parse(localStorage.getItem(MP_KEY)) || {}; }catch(e){ return {}; } }
+function mpRecLine(mode){
+  const r = mpRec()[mode]?.[mpLevel];
+  if(!r) return `<span class="small muted">${MP_LV[mpLevel]} · 아직 기록 없음</span>`;
+  return mode === 'mental' ? `<span class="small muted">${MP_LV[mpLevel]} · 최고 ${r.best}문제 · ${r.sets}판</span>`
+    : `<span class="small muted">${MP_LV[mpLevel]} · 최고 ${r.best}/${MP_N} · 정답률 ${Math.round(r.correct / Math.max(r.total, 1) * 100)}% · ${r.sets}세트</span>`;
+}
+function mpSetLevel(k){ mpLevel = k; try{ localStorage.setItem(MP_LV_KEY, k); }catch(e){} render(); }
+function mpStart(mode){
+  mpLock = false;
+  if(mode === 'mental'){ MP = { mode, level: mpLevel, correct: 0, wrong: 0, start: Date.now(), cur: genMental(mpLevel), input: '' }; }
+  else{
+    const qs = [], seen = new Set();
+    for(let k = 0; qs.length < MP_N && k < MP_N * 20; k++){ const q = mpGen(mode, mpLevel); if(seen.has(q.body)) continue; seen.add(q.body); qs.push(q); }
+    MP = { mode, level: mpLevel, qs, i: 0, picks: [], correct: 0 };
+  }
+  go({ name: 'math' });
+}
+function mpQuit(){ MP = null; mpLock = false; clearInterval(mpTimer); mpTimer = null; render(); }
+function mpPick(j){
+  if(!MP || MP.done || MP.picks[MP.i] != null) return;
+  MP.picks[MP.i] = j; if(j === MP.qs[MP.i].ans) MP.correct++;
+  render();
+  $('#mpFeedback')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+function mpNext(){
+  if(!MP || MP.done || MP.picks[MP.i] == null) return;
+  if(MP.i + 1 < MP.qs.length){ MP.i++; render(); $('#main').scrollTop = 0; window.scrollTo(0, 0); }
+  else mpFinish();
+}
+function mpFinish(){
+  if(!MP || MP.done) return;
+  clearInterval(mpTimer); mpTimer = null; mpLock = false;
+  MP.done = true;
+  const rec = mpRec(), m = rec[MP.mode] || (rec[MP.mode] = {}), r = m[MP.level] || (m[MP.level] = { sets: 0, correct: 0, total: 0, best: 0 });
+  r.sets++; r.correct += MP.correct; r.total += MP.mode === 'mental' ? MP.correct + MP.wrong : MP.qs.length;
+  MP.prevBest = r.best; MP.newBest = MP.correct > r.best; if(MP.newBest) r.best = MP.correct; r.last = Date.now();
+  try{ localStorage.setItem(MP_KEY, JSON.stringify(rec)); }catch(e){}
+  render();
+}
+function mpLeft(){ return Math.max(0, MP_SEC * 1000 - (Date.now() - MP.start)); }
+function mpTick(){
+  if(V.name !== 'math' || !MP || MP.done || MP.mode !== 'mental'){ clearInterval(mpTimer); mpTimer = null; return; }
+  const left = mpLeft();
+  const t = $('#mpTime'), b = $('#mpBar');
+  if(t) t.textContent = Math.ceil(left / 1000);
+  if(b) b.style.width = (left / (MP_SEC * 10)) + '%';
+  if(left <= 0) mpFinish();
+}
+function mpPaintMental(state){
+  const e = $('#mpExpr'), a = $('#mpAns'), s = $('#mpScore');
+  if(e) e.textContent = `${MP.cur.text} = ?`;
+  if(a){ a.innerHTML = MP.input ? esc(MP.input) : '&nbsp;'; a.className = 'mp-ans' + (state ? ' ' + state : ''); }
+  if(s) s.textContent = MP.correct;
+}
+function mpKey(k){
+  if(!MP || MP.done || MP.mode !== 'mental' || mpLock) return;
+  if(mpLeft() <= 0){ mpFinish(); return; }
+  const nextQ = () => { let n; do{ n = genMental(MP.level); }while(n.text === MP.cur.text); MP.cur = n; MP.input = ''; mpPaintMental(); };
+  const miss = () => {
+    MP.wrong++; mpLock = true;
+    const a = $('#mpAns'); if(a){ a.innerHTML = `${MP.input ? `<s>${esc(MP.input)}</s> ` : ''}${MP.cur.ans}`; a.className = 'mp-ans bad'; }
+    setTimeout(() => { mpLock = false; if(MP && !MP.done) nextQ(); }, 800);
+  };
+  if(k === 'back'){ MP.input = MP.input.slice(0, -1); mpPaintMental(); return; }
+  if(k === 'skip'){ miss(); return; }
+  if(!/^\d$/.test(k) || MP.input.length >= 6) return;
+  MP.input += k;
+  const want = String(MP.cur.ans);
+  if(MP.input.length < want.length){ mpPaintMental(); return; }
+  if(MP.input === want){
+    MP.correct++; mpLock = true; mpPaintMental('ok');
+    setTimeout(() => { mpLock = false; if(MP && !MP.done) nextQ(); }, 180);
+  } else miss();
+}
+function viewMath(){
+  if(!MP) return `<div class="wrap">
+    <div class="row between"><h2 style="margin:0">수학 퍼즐</h2><span class="muted small">두뇌 퀴즈 영상·암산 게임에 나오는 문제</span></div>
+    <div class="seg" style="margin-top:6px">${Object.entries(MP_LV).map(([k, n]) => `<button class="${mpLevel === k ? 'on' : ''}" onclick="mpSetLevel('${k}')">${n}</button>`).join('')}</div>
+    <div class="mp-modes">${Object.entries(MP_MODES).map(([k, m]) => `<button class="mp-mode" onclick="mpStart('${k}')"><span class="ic">${m.icon}</span><span><b>${m.name}</b><span class="small">${m.desc}</span><br>${mpRecLine(k)}</span></button>`).join('')}</div>
+    <p class="small muted" style="margin-top:14px">문제는 매번 새로 만들어집니다. 퍼즐은 한 세트 ${MP_N}문제, 암산은 ${MP_SEC}초 동안 진행합니다.<br>“6 ÷ 2(1+2)”처럼 ×를 생략한 식은 해석에 따라 답이 둘로 갈리므로, 문제에는 × 기호를 모두 적습니다. (×·÷는 순위가 같아 앞에서부터: 6 ÷ 2 × (1+2) = 9)</p>
+  </div>`;
+  const M = MP_MODES[MP.mode], mental = MP.mode === 'mental';
+  if(MP.done) return `<div class="wrap"><div class="mp-q"><div class="card" style="text-align:center">
+      <h3 style="margin-bottom:4px">${M.icon} ${M.name} · ${MP_LV[MP.level]}</h3>
+      <p style="font-size:34px;font-weight:700;margin:8px 0">${mental ? `${MP.correct}문제` : `${MP.correct} / ${MP.qs.length}`}</p>
+      <p class="muted">${MP.newBest ? '<b style="color:var(--ok)">최고 기록!</b>' : `최고 기록 ${MP.prevBest}${mental ? '문제' : ' / ' + MP_N}`}${mental ? ` · 틀림·패스 ${MP.wrong}` : ''}</p>
+      <div class="row" style="justify-content:center;gap:8px;margin-top:10px"><button class="btn" onclick="mpQuit()">다른 유형</button><button class="btn pri" onclick="mpStart('${MP.mode}')">한 번 더</button></div>
+    </div></div></div>`;
+  if(mental){
+    const left = mpLeft();
+    if(left <= 0) setTimeout(mpFinish, 0);
+    else if(!mpTimer) mpTimer = setInterval(mpTick, 200);
+    return `<div class="wrap"><div class="mp-q" style="max-width:420px">
+      <div class="q-head"><span><b>${M.name}</b> · ${MP_LV[MP.level]}</span><span class="small">맞힘 <b id="mpScore">${MP.correct}</b> · ⏱ <b id="mpTime">${Math.ceil(left / 1000)}</b>초</span></div>
+      <div class="mp-bar"><i id="mpBar" style="width:${left / (MP_SEC * 10)}%"></i></div>
+      <div class="card">
+        <div class="mp-expr" id="mpExpr">${MP.cur.text} = ?</div>
+        <div class="mp-ans" id="mpAns">${MP.input ? esc(MP.input) : '&nbsp;'}</div>
+        <div class="sd-pad mp-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => `<button onclick="mpKey('${d}')">${d}</button>`).join('')}<button onclick="mpKey('back')" aria-label="지우기">⌫</button><button onclick="mpKey('0')">0</button><button onclick="mpKey('skip')" style="font-size:17px">패스</button></div>
+      </div>
+      <div class="row" style="justify-content:space-between"><button class="btn sm" onclick="mpQuit()">그만하기</button><span class="small muted hide-m">키보드: 숫자 입력 · Backspace 지우기</span></div>
+    </div></div>`;
+  }
+  const q = MP.qs[MP.i], a = MP.picks[MP.i], answered = a != null;
+  return `<div class="wrap"><div class="mp-q">
+    <div class="q-head"><span><b>${M.name}</b> · ${MP_LV[MP.level]}</span><span class="muted small">${MP.i + 1} / ${MP.qs.length} · 맞힘 ${MP.correct}</span></div>
+    <div class="card">
+      <div class="q-stem">${q.stem}</div>
+      ${q.body}
+      <div class="mp-opts">${q.opts.map((v, j) => `<button class="opt ${answered ? (j === q.ans ? 'ok' : j === a ? 'bad' : '') : ''}" ${answered ? 'disabled' : ''} onclick="mpPick(${j})"><span class="n">${j + 1}</span>${v}${q.unit}</button>`).join('')}</div>
+      ${answered ? `<div class="feedback ${a === q.ans ? 'ok' : 'bad'}" id="mpFeedback"><b>${a === q.ans ? '정답!' : `오답 · 정답은 ${q.opts[q.ans]}${q.unit}`}</b><div class="small" style="margin-top:6px">${q.exp}</div></div>
+        <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn pri" onclick="mpNext()">${MP.i + 1 < MP.qs.length ? '다음 문제' : '결과 보기'}</button></div>` : ''}
+    </div>
+    <div class="row" style="justify-content:space-between"><button class="btn sm" onclick="mpQuit()">그만하기</button><span class="small muted hide-m">키보드: 1~4 선택 · Enter 다음</span></div>
+  </div></div>`;
+}
+document.addEventListener('keydown', e => {
+  if(V.name !== 'math' || !MP || MP.done || !$('#modal').classList.contains('hidden')) return;
+  if(['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if(MP.mode === 'mental'){
+    if(/^[0-9]$/.test(e.key)){ e.preventDefault(); mpKey(e.key); }
+    else if(e.key === 'Backspace'){ e.preventDefault(); mpKey('back'); }
+    return;
+  }
+  if(MP.picks[MP.i] == null){ const n = +e.key; if(n >= 1 && n <= 4){ e.preventDefault(); mpPick(n - 1); } }
+  else if(e.key === 'Enter'){ e.preventDefault(); mpNext(); }
+});
 
 /* ---------- 단축키 ---------- */
 document.addEventListener('keydown', e => {
