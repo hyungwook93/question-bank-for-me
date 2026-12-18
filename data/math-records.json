@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-17T07:51:19.947Z",
+  "updatedAt": "2026-12-18T00:35:18.048Z",
   "records": {
     "op": {
       "normal": {
@@ -28,6 +28,13 @@
         "score": 21,
         "time": null,
         "at": 1797493879452
+      }
+    },
+    "cross": {
+      "hard": {
+        "score": 1,
+        "time": 83281,
+        "at": 1797554117564
       }
     }
   }
