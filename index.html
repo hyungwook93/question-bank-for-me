@@ -196,6 +196,20 @@ table.mp-grid td{width:58px;height:46px;text-align:center;vertical-align:middle;
 .sd-pad.mp-pad{grid-template-columns:repeat(3,1fr)!important;gap:8px!important;max-width:340px;margin:0 auto}
 .sd-pad.mp-pad button{height:58px!important}
 @media(max-width:760px){.mp-modes{grid-template-columns:1fr}.mp-seq span{min-width:42px;font-size:18px;padding:8px 6px}}
+.cx-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;max-width:380px;margin:4px auto 14px}
+.cx-grid>*{aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;font-size:clamp(17px,5vw,22px);font-weight:700;border-radius:8px;min-width:0;padding:0}
+.cx-n{border:1px solid var(--line);background:#eef1f6;color:var(--text);font-family:inherit}
+.cx-n.b{border:2px dashed #b9c6f5;background:#fff;color:var(--pri);cursor:pointer;touch-action:manipulation}
+.cx-n.b.f{border-style:solid}
+.cx-n.b.sel{border:2px solid var(--pri);background:var(--pri-soft)}
+.cx-n.b.hint{color:var(--ok)}
+.cx-op{color:var(--sub);font-weight:600}
+.cx-res{background:#f6f8fb;border:1px solid var(--line);font-size:clamp(14px,4.2vw,19px)!important;font-variant-numeric:tabular-nums}
+.cx-res.ok{background:var(--ok-soft);border-color:var(--ok);color:var(--ok)}
+.cx-res.bad{background:var(--bad-soft);border-color:var(--bad);color:var(--bad)}
+.cx-tiles{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:0 0 12px}
+.cx-tiles button{width:52px;height:52px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:24px;font-weight:700;color:var(--pri);cursor:pointer;touch-action:manipulation}
+.cx-tiles button.used{opacity:.25}
 /* ===== 모바일 ===== */
 #mtop,#sideBack{display:none}
 @media(max-width:760px){
@@ -2152,6 +2166,7 @@ const MP_MODES = {
   op:     { name: '연산 순서 함정', icon: '➗', desc: '괄호·곱셈·나눗셈 순서를 헷갈리게 만드는 식의 값 구하기' },
   seq:    { name: '숫자 규칙·수열', icon: '🔢', desc: '수열·피라미드·숫자표 속에 숨은 규칙 찾기' },
   geo:    { name: '도형·각도', icon: '📐', desc: '평행선·삼각형·넓이를 직관으로 푸는 기하 퍼즐' },
+  cross:  { name: '십자 수식', icon: '🧮', desc: '가로·세로 수식이 모두 맞도록 빈칸에 숫자 채우기' },
   mental: { name: '암산 스피드', icon: '⚡', desc: '60초 동안 몇 문제를 맞히는지 도전' }
 };
 const MP_LV = { easy: '쉬움', normal: '보통', hard: '어려움' };
@@ -2599,6 +2614,123 @@ function genMental(level){
   return { text: `${a} ${t} ${b}`, ans };
 }
 
+/* ---------- 5. 십자 수식 (가로 3줄 + 세로 3줄, 1~9 한 번씩, 정답이 하나뿐인 퍼즐만) ---------- */
+const CX_OPS = { easy: ['+', '−'], normal: ['+', '−', '×'], hard: ['+', '−', '×', '÷'] };
+const CX_BLANK = { easy: 3, normal: 5, hard: 7 }, CX_HINT_MS = 30000;
+function cxEval(a, o1, b, o2, c){ /* ×·÷ 먼저, 나누어떨어지지 않으면 null */
+  const ap = (x, o, y) => o === '+' ? x + y : o === '−' ? x - y : o === '×' ? x * y : (y && x % y === 0 ? x / y : null);
+  const hi = o => o === '×' || o === '÷';
+  if(hi(o2) && !hi(o1)){ const t = ap(b, o2, c); return t == null ? null : ap(a, o1, t); }
+  const t = ap(a, o1, b); return t == null ? null : ap(t, o2, c);
+}
+const CX_ROWS = [[0, 1, 2], [3, 4, 5], [6, 7, 8]], CX_COLS = [[0, 3, 6], [1, 4, 7], [2, 5, 8]];
+function cxLines(P){ return [...CX_ROWS.map((c, i) => ({ c, o: P.R[i], res: P.rr[i] })), ...CX_COLS.map((c, i) => ({ c, o: P.C[i], res: P.cc[i] }))]; }
+function cxOk(P, v){ return cxLines(P).every(L => cxEval(v[L.c[0]], L.o[0], v[L.c[1]], L.o[1], v[L.c[2]]) === L.res); }
+function cxCount(P, blanks, limit){ /* 빈칸에 남은 숫자를 넣는 모든 경우 중 식이 다 맞는 경우의 수 */
+  const digits = blanks.map(i => P.sol[i]), v = P.sol.slice(), used = new Array(digits.length).fill(false);
+  let n = 0;
+  const rec = k => {
+    if(n >= limit) return;
+    if(k === blanks.length){ if(cxOk(P, v)) n++; return; }
+    for(let j = 0; j < digits.length; j++){ if(used[j]) continue; used[j] = true; v[blanks[k]] = digits[j]; rec(k + 1); used[j] = false; }
+  };
+  rec(0);
+  return n;
+}
+function genCross(level){
+  const OPS = CX_OPS[level], K = CX_BLANK[level];
+  for(let t = 0; t < 20000; t++){
+    const sol = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    const R = [0, 1, 2].map(() => [rpick(OPS), rpick(OPS)]), C = [0, 1, 2].map(() => [rpick(OPS), rpick(OPS)]);
+    const all = [...R, ...C].flat();
+    if(level !== 'easy' && !all.includes('×')) continue;
+    if(level === 'hard' && !all.includes('÷')) continue;
+    const P = { sol, R, C };
+    P.rr = CX_ROWS.map((c, i) => cxEval(sol[c[0]], R[i][0], sol[c[1]], R[i][1], sol[c[2]]));
+    P.cc = CX_COLS.map((c, i) => cxEval(sol[c[0]], C[i][0], sol[c[1]], C[i][1], sol[c[2]]));
+    if([...P.rr, ...P.cc].some(x => x == null || x < 0 || x > 999)) continue;
+    for(let b = 0; b < 40; b++){
+      const blanks = shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8]).slice(0, K).sort((x, y) => x - y);
+      if(cxCount(P, blanks, 2) === 1) return { ...P, blanks, vals: sol.map((v, i) => blanks.includes(i) ? null : v), sel: blanks[0], hinted: [], hints: 0 };
+    }
+  }
+  throw new Error('십자 수식 퍼즐을 만들지 못했습니다.');
+}
+function cxLineState(X, L){
+  const v = L.c.map(i => X.vals[i]);
+  if(v.some(x => x == null)) return '';
+  return cxEval(v[0], L.o[0], v[1], L.o[1], v[2]) === L.res ? 'ok' : 'bad';
+}
+function cxGridHtml(X, done){
+  const lines = cxLines(X), st = lines.map(L => done ? 'ok' : cxLineState(X, L));
+  let h = '';
+  for(let r = 0; r < 7; r++) for(let c = 0; c < 7; c++){
+    const nr = r % 2 === 0 && r <= 4, nc = c % 2 === 0 && c <= 4;
+    if(nr && nc){
+      const i = (r / 2) * 3 + c / 2, v = X.vals[i], blank = X.blanks.includes(i);
+      if(!blank) h += `<div class="cx-n g">${v}</div>`;
+      else h += `<button class="cx-n b${v != null ? ' f' : ''}${!done && X.sel === i ? ' sel' : ''}${X.hinted.includes(i) ? ' hint' : ''}" ${done ? 'disabled' : ''} onclick="cxCell(${i})" aria-label="빈칸">${v ?? ''}</button>`;
+    }
+    else if(nr && (c === 1 || c === 3)) h += `<div class="cx-op">${X.R[r / 2][(c - 1) / 2]}</div>`;
+    else if(nr && c === 5) h += '<div class="cx-op">=</div>';
+    else if(nr && c === 6) h += `<div class="cx-res ${st[r / 2]}">${X.rr[r / 2]}</div>`;
+    else if((r === 1 || r === 3) && nc) h += `<div class="cx-op">${X.C[c / 2][(r - 1) / 2]}</div>`;
+    else if(r === 5 && nc) h += '<div class="cx-op">=</div>';
+    else if(r === 6 && nc) h += `<div class="cx-res ${st[3 + c / 2]}">${X.cc[c / 2]}</div>`;
+    else h += '<div></div>';
+  }
+  return `<div class="cx-grid">${h}</div>`;
+}
+function cxPaint(){
+  const X = MP?.cross, el = $('#cxWrap'); if(!X || !el) return;
+  const used = X.blanks.map(i => X.vals[i]).filter(v => v != null);
+  const tiles = X.blanks.map(i => X.sol[i]).sort((a, b) => a - b);
+  el.innerHTML = cxGridHtml(X) + `<div class="cx-tiles">${tiles.map(d => `<button class="${used.includes(d) ? 'used' : ''}" onclick="cxTile(${d})">${d}</button>`).join('')}</div>`;
+  const hn = $('#cxHints'); if(hn) hn.textContent = X.hints;
+}
+function cxNextEmpty(from){
+  const X = MP.cross, order = X.blanks;
+  const k = order.indexOf(from);
+  for(let s = 1; s <= order.length; s++){ const i = order[(k + s) % order.length]; if(X.vals[i] == null) return i; }
+  return null;
+}
+function cxCell(i){
+  const X = MP?.cross; if(!X || MP.done || !X.blanks.includes(i)) return;
+  if(X.sel === i && X.vals[i] != null && !X.hinted.includes(i)) X.vals[i] = null; /* 선택한 칸을 다시 누르면 비움 */
+  X.sel = i; cxPaint();
+}
+function cxTile(d){
+  const X = MP?.cross; if(!X || MP.done) return;
+  if(!X.blanks.some(i => X.sol[i] === d)) return;
+  const at = X.blanks.find(i => X.vals[i] === d);
+  if(at != null){ if(X.hinted.includes(at)) return; X.vals[at] = null; if(at === X.sel){ cxPaint(); return; } } /* 이미 쓴 숫자는 그 칸에서 빼서 옮김 */
+  let i = X.sel;
+  if(i == null || X.hinted.includes(i)) i = cxNextEmpty(X.blanks[X.blanks.length - 1]);
+  if(i == null) return;
+  X.vals[i] = d;
+  const nx = cxNextEmpty(i); X.sel = nx ?? i;
+  cxAfter();
+}
+function cxErase(){ const X = MP?.cross; if(!X || MP.done || X.sel == null || X.hinted.includes(X.sel)) return; X.vals[X.sel] = null; cxPaint(); }
+function cxClear(){ const X = MP?.cross; if(!X || MP.done) return; X.blanks.forEach(i => { if(!X.hinted.includes(i)) X.vals[i] = null; }); X.sel = cxNextEmpty(X.blanks[X.blanks.length - 1]); cxPaint(); }
+function cxHint(){
+  const X = MP?.cross; if(!X || MP.done) return;
+  const i = X.blanks.find(j => X.vals[j] !== X.sol[j] && (j === X.sel)) ?? X.blanks.find(j => X.vals[j] !== X.sol[j]);
+  if(i == null) return;
+  const d = X.sol[i], other = X.blanks.find(j => j !== i && X.vals[j] === d);
+  if(other != null) X.vals[other] = null;
+  X.vals[i] = d; X.hinted.push(i); X.hints++;
+  X.sel = cxNextEmpty(i) ?? i;
+  cxAfter();
+}
+function cxAfter(){
+  const X = MP.cross;
+  cxPaint();
+  if(X.blanks.some(i => X.vals[i] == null)) return;
+  if(cxOk(X, X.vals)){ MP.correct = 1; mpFinish(); }
+  else toast('맞지 않는 식이 있습니다. 빨간 줄을 확인해 보세요.');
+}
+
 /* ---------- 화면 ---------- */
 function mpGen(mode, level){ return mode === 'op' ? genOp(level) : mode === 'seq' ? genSeq(level) : genGeo(level); }
 function mpRec(){ try{ return JSON.parse(localStorage.getItem(MP_KEY)) || {}; }catch(e){ return {}; } }
@@ -2664,17 +2796,18 @@ function mpSharePush(){
   })().finally(() => { mpPushing = null; });
   return mpPushing;
 }
-const mpFmt = (m, r) => !r ? '-' : m === 'mental' ? `${r.score}문제` : `${r.score}/${MP_N}${r.time ? ' · ' + sdTime(r.time) : ''}`;
+const mpFmt = (m, r) => !r ? '-' : m === 'mental' ? `${r.score}문제` : m === 'cross' ? (r.time ? sdTime(r.time) : '완성') : `${r.score}/${MP_N}${r.time ? ' · ' + sdTime(r.time) : ''}`;
 function mpRecLine(mode){
   const r = mpRec()[mode]?.[mpLevel], sh = mpShared()[mode]?.[mpLevel], mine = mpLocalBest()[mode]?.[mpLevel];
   const ahead = mpBetter(mine, sh);
   return `<span class="small" style="display:block;margin-top:6px">${MP_LV[mpLevel]} · 공용 최고 <b>${mpFmt(mode, sh)}</b></span>
-    <span class="small muted">${r ? `내 최고 ${mpFmt(mode, mine)}${ahead ? ' <span class="chip warn">미반영</span>' : ''} · ${mode === 'mental' ? `${r.sets}판` : `정답률 ${Math.round(r.correct / Math.max(r.total, 1) * 100)}% · ${r.sets}세트`}` : '내 기록 없음'}</span>`;
+    <span class="small muted">${r ? `내 최고 ${mpFmt(mode, mine)}${ahead ? ' <span class="chip warn">미반영</span>' : ''} · ${mode === 'mental' || mode === 'cross' ? `${r.sets}판` : `정답률 ${Math.round(r.correct / Math.max(r.total, 1) * 100)}% · ${r.sets}세트`}` : '내 기록 없음'}</span>`;
 }
 function mpSetLevel(k){ mpLevel = k; try{ localStorage.setItem(MP_LV_KEY, k); }catch(e){} render(); }
 function mpStart(mode){
   mpLock = false;
   if(mode === 'mental'){ MP = { mode, level: mpLevel, correct: 0, wrong: 0, start: Date.now(), cur: genMental(mpLevel), input: '' }; }
+  else if(mode === 'cross'){ MP = { mode, level: mpLevel, correct: 0, start: Date.now(), cross: genCross(mpLevel) }; }
   else{
     const qs = [], seen = new Set();
     for(let k = 0; qs.length < MP_N && k < MP_N * 20; k++){ const q = mpGen(mode, mpLevel); if(seen.has(q.body)) continue; seen.add(q.body); qs.push(q); }
@@ -2699,9 +2832,9 @@ function mpFinish(){
   clearInterval(mpTimer); mpTimer = null; mpLock = false;
   MP.done = true;
   const rec = mpRec(), m = rec[MP.mode] || (rec[MP.mode] = {}), r = m[MP.level] || (m[MP.level] = { sets: 0, correct: 0, total: 0, best: 0 });
-  r.sets++; r.correct += MP.correct; r.total += MP.mode === 'mental' ? MP.correct + MP.wrong : MP.qs.length;
+  r.sets++; r.correct += MP.correct; r.total += MP.mode === 'mental' ? MP.correct + MP.wrong : MP.mode === 'cross' ? 1 : MP.qs.length;
   const mental = MP.mode === 'mental';
-  MP.time = mental ? null : Date.now() - MP.start;
+  MP.time = mental ? null : Date.now() - MP.start + (MP.mode === 'cross' ? MP.cross.hints * CX_HINT_MS : 0);
   const cur = { score: MP.correct, time: MP.time }, old = r.best ? { score: r.best, time: r.bestTime || null } : null;
   MP.prev = old; MP.newBest = MP.correct > 0 && mpBetter(cur, old);
   r.last = Date.now(); if(MP.newBest){ r.best = MP.correct; r.bestTime = MP.time; r.bestAt = r.last; }
@@ -2713,7 +2846,8 @@ function mpFinish(){
 }
 function mpLeft(){ return Math.max(0, MP_SEC * 1000 - (Date.now() - MP.start)); }
 function mpTick(){
-  if(V.name !== 'math' || !MP || MP.done || MP.mode !== 'mental'){ clearInterval(mpTimer); mpTimer = null; return; }
+  if(V.name !== 'math' || !MP || MP.done || (MP.mode !== 'mental' && MP.mode !== 'cross')){ clearInterval(mpTimer); mpTimer = null; return; }
+  if(MP.mode === 'cross'){ const t = $('#mpTime'); if(t) t.textContent = sdTime(Date.now() - MP.start); return; }
   const left = mpLeft();
   const t = $('#mpTime'), b = $('#mpBar');
   if(t) t.textContent = Math.ceil(left / 1000);
@@ -2757,13 +2891,27 @@ function viewMath(){
   const M = MP_MODES[MP.mode], mental = MP.mode === 'mental';
   if(MP.done) return `<div class="wrap"><div class="mp-q"><div class="card" style="text-align:center">
       <h3 style="margin-bottom:4px">${M.icon} ${M.name} · ${MP_LV[MP.level]}</h3>
-      <p style="font-size:34px;font-weight:700;margin:8px 0">${mental ? `${MP.correct}문제` : `${MP.correct} / ${MP.qs.length}`}</p>
-      <p class="muted">${mental ? `틀림·패스 ${MP.wrong}` : `걸린 시간 ${sdTime(MP.time)}`}</p>
+      <p style="font-size:34px;font-weight:700;margin:8px 0">${mental ? `${MP.correct}문제` : MP.mode === 'cross' ? `완성! ${sdTime(MP.time)}` : `${MP.correct} / ${MP.qs.length}`}</p>
+      ${MP.mode === 'cross' ? cxGridHtml(MP.cross, true) : ''}
+      <p class="muted">${mental ? `틀림·패스 ${MP.wrong}` : MP.mode === 'cross' ? `힌트 ${MP.cross.hints}번${MP.cross.hints ? ` (1번에 ${CX_HINT_MS / 1000}초씩 더한 기록)` : ''}` : `걸린 시간 ${sdTime(MP.time)}`}</p>
       <p class="muted">${MP.isTop ? (ghAuto() ? '<b style="color:var(--ok)">공용 최고 기록 갱신!</b><br><span class="small">1~2분 뒤 모든 기기에 보입니다.</span>'
           : '<b style="color:var(--ok)">공용 최고보다 좋은 기록!</b><br><span class="small">이 기기는 GitHub에 연결되지 않아 이 기록은 이 기기에만 저장됩니다.</span>')
         : `${MP.newBest ? '<b style="color:var(--ok)">내 최고 기록!</b>' : `내 최고 ${mpFmt(MP.mode, MP.prev)}`} · 공용 최고 ${mpFmt(MP.mode, mpMerge(mpShared(), mpLocalBest())[MP.mode]?.[MP.level])}`}</p>
       <div class="row" style="justify-content:center;gap:8px;margin-top:10px"><button class="btn" onclick="mpQuit()">다른 유형</button><button class="btn pri" onclick="mpStart('${MP.mode}')">한 번 더</button></div>
     </div></div></div>`;
+  if(MP.mode === 'cross'){
+    if(!mpTimer) mpTimer = setInterval(mpTick, 1000);
+    setTimeout(cxPaint, 0);
+    return `<div class="wrap"><div class="mp-q" style="max-width:440px">
+      <div class="q-head"><span><b>${M.name}</b> · ${MP_LV[MP.level]}</span><span class="small">힌트 <b id="cxHints">${MP.cross.hints}</b> · ⏱ <b id="mpTime">${sdTime(Date.now() - MP.start)}</b></span></div>
+      <div class="card">
+        <p class="small muted" style="margin:0 0 8px">가로·세로 식이 모두 맞도록 아래 숫자를 빈칸에 넣으세요. 1~9가 한 번씩 쓰이고, ×·÷를 먼저 계산합니다.</p>
+        <div id="cxWrap"></div>
+        <div class="row" style="justify-content:center;gap:6px"><button class="btn sm" onclick="cxErase()">지우기</button><button class="btn sm" onclick="cxClear()">모두 비우기</button><button class="btn sm" onclick="cxHint()">💡 힌트 (+${CX_HINT_MS / 1000}초)</button></div>
+      </div>
+      <div class="row" style="justify-content:space-between"><button class="btn sm" onclick="mpQuit()">그만하기</button><span class="small muted hide-m">키보드: 숫자 입력 · Backspace 지우기</span></div>
+    </div></div>`;
+  }
   if(mental){
     const left = mpLeft();
     if(left <= 0) setTimeout(mpFinish, 0);
@@ -2795,6 +2943,11 @@ function viewMath(){
 document.addEventListener('keydown', e => {
   if(V.name !== 'math' || !MP || MP.done || !$('#modal').classList.contains('hidden')) return;
   if(['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if(MP.mode === 'cross'){
+    if(/^[1-9]$/.test(e.key)){ e.preventDefault(); cxTile(+e.key); }
+    else if(e.key === 'Backspace' || e.key === 'Delete'){ e.preventDefault(); cxErase(); }
+    return;
+  }
   if(MP.mode === 'mental'){
     if(/^[0-9]$/.test(e.key)){ e.preventDefault(); mpKey(e.key); }
     else if(e.key === 'Backspace'){ e.preventDefault(); mpKey('back'); }
